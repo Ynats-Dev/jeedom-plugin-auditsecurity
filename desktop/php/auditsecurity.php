@@ -6,7 +6,7 @@ if (!isConnect('admin')) {
 $plugin = plugin::byId('auditsecurity');
 sendVarToJS('eqType', $plugin->getId());
 $auditEqLogic = auditsecurity::getAuditEqLogic();
-sendVarToJS('asReport', auditsecurity::getReport());
+sendVarToJS('asReport', auditsecurity::getFullReport());
 sendVarToJS('asEqLogicId', $auditEqLogic->getId());
 ?>
 
@@ -48,6 +48,7 @@ sendVarToJS('asEqLogicId', $auditEqLogic->getId());
 					<div class="auditsecurity-eyebrow"><i class="fas fa-shield-alt"></i> {{Niveau de sécurité}}</div>
 					<h2 class="auditsecurity-verdict" id="as_verdict">{{Pas encore évalué}}</h2>
 					<p class="auditsecurity-meta" id="as_meta"></p>
+					<div class="auditsecurity-trend" id="as_trend" style="display:none;"></div>
 					<div class="auditsecurity-cap" id="as_cap" style="display:none;"><i class="fas fa-exclamation-triangle"></i> {{Une faille critique plafonne la lettre à D.}}</div>
 					<div class="auditsecurity-hero-actions">
 						<a class="auditsecurity-btn auditsecurity-btn-primary" id="bt_asRunAudit"><i class="fas fa-play"></i> <span>{{Lancer l'audit}}</span></a>
@@ -76,6 +77,7 @@ sendVarToJS('asEqLogicId', $auditEqLogic->getId());
 					<div class="auditsecurity-spacer"></div>
 					<div class="auditsecurity-segmented" id="as_filters">
 						<a data-filter="todo">{{À traiter}} <span class="auditsecurity-badge" data-count="todo"></span></a>
+						<a data-filter="new" style="display:none;">{{Nouveaux}} <span class="auditsecurity-badge" data-count="new"></span></a>
 						<a data-filter="pass">{{Conformes}} <span class="auditsecurity-badge" data-count="pass"></span></a>
 						<a data-filter="info">{{Informations}} <span class="auditsecurity-badge" data-count="info"></span></a>
 						<a data-filter="ignored">{{Ignorés}} <span class="auditsecurity-badge" data-count="ignored"></span></a>

@@ -1074,3 +1074,85 @@
 .auditsecurity-step-sub span {
   opacity: 0.7;
 }
+
+/* ------------------------- Nouveautés depuis l'audit précédent ------------------------- */
+.auditsecurity-item-new,
+.auditsecurity-tag-new {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--auditsecurity-accent);
+  background: color-mix(in srgb, var(--auditsecurity-accent) 14%, transparent);
+}
+.auditsecurity-item-new {
+  margin-left: 6px;
+}
+.auditsecurity-meta-new {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--auditsecurity-accent) !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ------------------------------ Évolution de la note ------------------------------ */
+.auditsecurity-trend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.auditsecurity-trend-chart {
+  flex: none;
+  overflow: visible;
+}
+.auditsecurity-trend-line {
+  fill: none;
+  stroke: var(--auditsecurity-grade-color, var(--auditsecurity-accent));
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.auditsecurity-trend-hit {
+  fill: transparent;
+  cursor: default;
+}
+.auditsecurity-trend-dot {
+  fill: var(--auditsecurity-grade-color, var(--auditsecurity-accent));
+  stroke: var(--bg-color, #fff);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.auditsecurity-trend-pt:hover .auditsecurity-trend-dot,
+.auditsecurity-trend-pt.is-last .auditsecurity-trend-dot {
+  opacity: 1;
+}
+.auditsecurity-trend-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+.auditsecurity-trend-text b {
+  font-weight: 600;
+}
+.auditsecurity-trend-text small {
+  color: var(--auditsecurity-muted);
+}
+.auditsecurity-trend-up {
+  color: var(--auditsecurity-pass);
+}
+.auditsecurity-trend-down {
+  color: var(--auditsecurity-fail);
+}
+@media (max-width: 767px) {
+  .auditsecurity-trend {
+    flex-wrap: wrap;
+  }
+}

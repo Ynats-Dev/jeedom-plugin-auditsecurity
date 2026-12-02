@@ -7,6 +7,8 @@ lang: de_DE
 
 # 23/11/2026 - 0.2.0
 
+- Diagnosebericht: neuer Abschnitt „Ignorierte Prüfungen“ (Daten, Urheber und Grund, abgelaufene, noch nicht bereinigte Zeiträume).
+- Verfolgung über die Zeit: Markierung „Neu“ an seit dem vorherigen Audit hinzugekommenen Elementen (auch in den Bestandslisten: neuer SSH-Schlüssel, neue geplante Aufgabe, neuer Port...), Filter „Neu“ und Hinweis im Kopf; Kurve der Bewertung über die letzten 30 Audits. Acht neue Prüfungen: unbenutzte registrierte Geräte (mit automatischer Korrektur), SSH-Anmeldungen aus dem Internet, API-Schlüssel der Plugins (eingeschränkter Zugriff, deaktivierte Plugins, kurze Schlüssel), unverschlüsselt übertragene Zugangsdaten, Systemkonten, autorisierte SSH-Schlüssel, verdächtige geplante Aufgaben und automatische Sicherheitsupdates.
 - Neue Kategorie „Internet-Erreichbarkeit“: per UPnP am Internet-Router geöffnete Ports, von Shodan gesehene Erreichbarkeit, IP-Blacklists, HTTPS-Zertifikat des externen Zugriffs
 - Prüfungen über externe Dienste (Shodan, Blacklists) in der Konfiguration aktivierbar, standardmäßig deaktiviert
 - Neue Prüfungen: gefährliche lauschende Dienste, ausstehender Neustart, für alle lesbare sensible Ordner (mit automatischer Korrektur), SUID/SGID-Dateien

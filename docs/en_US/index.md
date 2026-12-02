@@ -31,6 +31,11 @@ The report shows:
 
 ![List of checks to do](images/checks.png)
 
+### Tracking changes
+
+- **What's new**: each audit is compared with the previous one. An item that appeared since then carries the **New** label, and the check shows how many it gained ("+2 new"). A check that was compliant, or that goes from "To improve" to "Non-compliant", is also marked. Inventories (listening services, SSH keys, scheduled tasks, system accounts, registered devices) also flag their new items: an SSH key or scheduled task added without your knowledge stands out immediately. The report header gives the number of checks concerned; a click shows the **New** filter. The Jeedom message sent after an audit (notifications option) also lists these checks.
+- **Score trend**: the chart in the header shows the score of the last 30 audits, with the difference from the previous audit. Hover over a point to see its date and the number of issues. On first use, the chart takes over the history of the device's "Score" command.
+
 ## How the score is calculated
 
 Each check has a severity, which gives its weight in the score:
@@ -88,20 +93,24 @@ In the **Ignored** filter, the card shows the end date and the comment; use **Ch
 | Accounts | Two-factor authentication for administrators (if reachable from the Internet) | High | Link |
 | Accounts | More than 3 administrators | Low | Link |
 | Accounts | Accounts with no login for 6 months | Low | Link |
+| Accounts | Registered devices unused for 3 months (login without password) | Low | Automatic |
 | Access | Brute-force protection (IP ban) | High | Automatic |
 | Access | Whitelist open to the whole Internet | High | Automatic |
 | Access | Sessions longer than 7 days | Low | Automatic |
 | Access | External access over HTTP instead of HTTPS | High | Link |
+| Access | Successful SSH logins and attempts from the Internet (last 7 days) | Medium | - |
 | Internet exposure | Ports opened on the Internet router by UPnP, especially to Jeedom | High | - |
 | Internet exposure | Open ports and known vulnerabilities seen by Shodan *(option)* | High | - |
 | Internet exposure | IP address on blacklists (Spamhaus, Barracuda, SpamCop) *(option)* | Medium | - |
 | Internet exposure | HTTPS certificate of the external access (validity, expiry) | High | Link |
 | API | APIs open while Jeedom is reachable from the Internet | Medium | Automatic |
 | API | API keys too short | Medium | Automatic |
+| API | Plugin API keys: "Restricted access" not ticked while Jeedom can be reached from the Internet, disabled plugins, short keys | Medium | Link |
 | Jeedom | Core update available | Medium | Link |
 | Jeedom | Plugins to update | Low | Link |
 | Jeedom | Plugins installed outside the Market | Info | Link |
 | Jeedom | Logs in Debug mode | Medium | Automatic |
+| Jeedom | Credentials sent in clear text (http://user:password@...) | Low | - |
 | Web server | Downloadable log and backup folders and configuration files | Critical | Automatic |
 | Web server | Missing HTTP security headers | Low | Automatic |
 | Web server | Apache and PHP versions announced | Low | Automatic |
@@ -118,6 +127,10 @@ In the **Ignored** filter, the card shows the end date and the comment; use **Ch
 | System | SUID/SGID files in Jeedom | High | - |
 | System | Pending reboot after an update | Low | - |
 | System | Web server sudo rights | Info | - |
+| System | System accounts (second root account, passwordless sudo) | High | - |
+| System | Authorised SSH keys | Info | - |
+| System | Suspicious scheduled tasks (cron) | High | - |
+| System | Automatic security updates (unattended-upgrades) | Low | - |
 | Network | Active firewall | Medium | - |
 | Network | fail2ban installed and active (counted in the score only if Jeedom is exposed to the Internet) | Medium | Automatic |
 | Network | Database reachable from the network | High | - |
@@ -134,6 +147,9 @@ How the sensitive checks work:
 - **Passwords**: the plugin compares the passwords with a short list of common passwords, directly against their hash. It does not log in and never writes a password to the logs or the report.
 - **Downloadable files**: the plugin drops a small test file in the `log` and `backup` folders, tries to download it from the local interface, then deletes it.
 - **Debian updates**: the plugin simulates an update (`apt-get -s upgrade`) from the package lists already present. Nothing is installed.
+- **SSH keys, accounts and scheduled tasks**: the plugin reads the accounts' `authorized_keys` files, `/etc/passwd`, the sudo rules and the crontabs (as root). It shows the fingerprint of each key, never a private key. A scheduled task is considered suspicious if it downloads a script to run it, decodes base64, opens a remote shell or runs a program from `/tmp`. Each task shows its origin (Debian package, Jeedom or added outside any package): those added outside any package are listed first, they are the ones to check.
+- **Connections from the Internet**: the plugin reads the SSH server log for the last 7 days (`journalctl`, or `/var/log/auth.log`) and the list of addresses banned by Jeedom. It only keeps public addresses. Jeedom does not record the address of logins to its web interface: they are not analysed.
+- **Credentials in clear text**: the plugin looks for `http://`, `rtsp://`, `ftp://`, `mqtt://`... addresses that contain a username and password, in devices, commands, variables and configuration. The password is masked in the report.
 
 ## Configuration
 
@@ -169,6 +185,8 @@ The widget shows the grade, the score and the counters; a click opens the report
 ## Diagnostic report
 
 The **Diagnostic** button, at the top of the plugin page, prepares a report to attach to a help request. The window shows each step, then the report: read it, then use **Copy** or **Download**. The headings of the report are always in French.
+
+The report also lists ignored checks (since when, until when, recorded reason): they do not count in the score but remain useful to understand a situation.
 
 ![Diagnostic report](images/diagnostic.png)
 

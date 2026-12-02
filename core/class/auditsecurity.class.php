@@ -78,20 +78,28 @@ class auditsecurity extends eqLogic {
       log::add(__CLASS__, 'info', 'Début de l\'audit (' . $_source . ')');
       self::purgeExpiredIgnored();
       $previous = self::getReport();
+      $previousRaw = self::getRawReport();
       $results = array();
       if (self::isDebug()) {
         log::add(__CLASS__, 'debug', 'Environnement : ' . self::environmentSummary());
       }
       foreach (array_keys(auditsecurityChecks::definitions()) as $id) {
-        $results[$id] = self::runCheck($id);
+        $old = ($previousRaw !== null && isset($previousRaw['results'][$id])) ? $previousRaw['results'][$id] : null;
+        $results[$id] = self::markNew($old, self::runCheck($id), $previousRaw !== null, false);
       }
       $raw = array(
         'date' => date('Y-m-d H:i:s'),
         'duration' => round(microtime(true) - $start, 1),
+        'previousDate' => ($previousRaw !== null) ? $previousRaw['date'] : null,
         'results' => $results,
       );
       config::save('report', json_encode($raw, JSON_UNESCAPED_UNICODE), __CLASS__);
       $report = self::getReport();
+      try {
+        self::recordHistory($report);
+      } catch (Throwable $e) {
+        log::add(__CLASS__, 'error', 'Historique des notes non enregistré : ' . $e->getMessage());
+      }
       // Le verrou n'est levé que dans le finally : le rapport renvoyé ne doit pas se dire « en cours »
       $report['running'] = false;
       log::add(__CLASS__, 'info', 'Audit terminé en ' . $raw['duration'] . ' s : ' . $report['score'] . ' % (' . $report['grade'] . ')');
@@ -171,12 +179,14 @@ class auditsecurity extends eqLogic {
     if ($raw === null) {
       $lines[] = 'Aucun audit enregistré.';
     } else {
-      $lines[] = 'Dernier audit : ' . $raw['date'] . ' en ' . $raw['duration'] . ' s, note ' . $report['score'] . ' % (' . $report['grade'] . ')';
+      $lines[] = 'Dernier audit : ' . $raw['date'] . ' en ' . $raw['duration'] . ' s, note ' . $report['score'] . ' % (' . $report['grade'] . ')'
+        . ', ' . $report['counts']['ignored'] . ' contrôle(s) ignoré(s), hors note';
+      $lines = array_merge($lines, self::diagnosticIgnored($report));
       $lines[] = '';
       $lines[] = '=== Contrôles ===';
       foreach ($report['checks'] as $check) {
         $result = isset($raw['results'][$check['id']]) ? $raw['results'][$check['id']] : array();
-        $lines[] = sprintf('[%s] %s%s%s : %s', $check['id'], $check['status'], $check['ignored'] ? ' (ignoré)' : '',
+        $lines[] = sprintf('[%s] %s%s%s : %s', $check['id'], $check['status'], $check['ignored'] ? ' (ignoré, hors note)' : '',
           isset($result['ms']) ? ' ' . $result['ms'] . ' ms' : '', $check['detail']);
         foreach ($check['items'] as $item) {
           $lines[] = '    - ' . $item;
@@ -199,6 +209,39 @@ class auditsecurity extends eqLogic {
     $step('données personnelles masquées');
     $step('terminé, ' . strlen($text) . ' octets renvoyés');
     return array('text' => $text, 'steps' => $steps);
+  }
+
+  /**
+   * Section du diagnostic sur les contrôles ignorés (risque accepté) : depuis quand, jusqu'à quand, par qui et
+   * pourquoi. Les périodes terminées mais pas encore purgées (le cron quotidien le fait) sont signalées.
+   */
+  private static function diagnosticIgnored($_report) {
+    $lines = array('', '=== Contrôles ignorés ===');
+    $definitions = auditsecurityChecks::definitions();
+    $count = 0;
+    foreach ($_report['checks'] as $check) {
+      if (!$check['ignored']) {
+        continue;
+      }
+      $count++;
+      $lines[] = sprintf('[%s] %s, gravité %s, résultat %s : ignoré depuis le %s, %s%s', $check['id'], $check['title'], $check['severity'], $check['status'],
+        $check['ignoredSince'], $check['ignoredUntil'] ? 'jusqu\'au ' . $check['ignoredUntil'] : 'sans limite', ($check['comment'] !== null) ? '' : ', sans raison notée');
+      if ($check['comment'] !== null) {
+        $lines[] = '    raison : ' . str_replace("\n", ' / ', $check['comment']['text']) . ' (' . (!empty($check['comment']['by']) ? $check['comment']['by'] . ', ' : '') . (isset($check['comment']['date']) ? $check['comment']['date'] : '') . ')';
+      }
+    }
+    // Entrées enregistrées mais plus actives : période terminée, ou contrôle qui n'existe plus
+    foreach (self::readIgnored() as $id => $entry) {
+      if (!isset($definitions[$id])) {
+        $lines[] = '[' . $id . '] contrôle inconnu de cette version, entrée ignorée conservée';
+      } elseif (self::isExpired($entry)) {
+        $lines[] = '[' . $id . '] période terminée le ' . $entry['until'] . ', réintégré au prochain passage du cron quotidien';
+      }
+    }
+    if ($count == 0 && count($lines) == 2) {
+      $lines[] = 'Aucun.';
+    }
+    return $lines;
   }
 
   /** Masque les données personnelles d'un texte destiné à être partagé. */
@@ -245,11 +288,128 @@ class auditsecurity extends eqLogic {
       return self::runAudit('manual');
     }
     auditsecurityTools::resetCache();
-    $raw['results'][$_id] = self::runCheck($_id);
+    $old = isset($raw['results'][$_id]) ? $raw['results'][$_id] : null;
+    // Les éléments déjà signalés comme nouveaux le restent jusqu'au prochain audit complet
+    $raw['results'][$_id] = self::markNew($old, self::runCheck($_id), !empty($raw['previousDate']), true);
     config::save('report', json_encode($raw, JSON_UNESCAPED_UNICODE), __CLASS__);
     $report = self::getReport();
     self::updateCommands($report);
     return $report;
+  }
+
+  /* ************************************************************************************ */
+  /*                          Nouveautés depuis le dernier audit                          */
+  /* ************************************************************************************ */
+
+  /**
+   * Clé stable d'un élément de contrôle, pour le retrouver d'un audit à l'autre : son nom (texte avant « : »).
+   * Les valeurs qui suivent (dates, versions, tailles) changent d'un audit à l'autre et n'en font pas partie.
+   */
+  private static function itemKey($_item) {
+    $text = (string) $_item;
+    $pos = strpos($text, ' : ');
+    return trim(($pos === false) ? $text : substr($text, 0, $pos));
+  }
+
+  /**
+   * Marque les éléments apparus depuis le résultat précédent du même contrôle (newItems : leur texte), et le
+   * contrôle qui s'est aggravé (worse : il était conforme, ou passe de « à améliorer » à « non conforme »).
+   * Les contrôles d'information (inventaires : ports, clés SSH, tâches planifiées...) signalent aussi leurs
+   * nouveaux éléments, ce qui permet de repérer un ajout inattendu.
+   * $_compare : faux au premier audit (rien n'est nouveau). $_keep : garde les nouveautés déjà signalées
+   * (revérification d'un seul contrôle, entre deux audits complets).
+   */
+  private static function markNew($_old, $_new, $_compare, $_keep) {
+    unset($_new['newItems'], $_new['worse']);
+    $todo = in_array($_new['status'], array('fail', 'warn'));
+    if (!$_compare || (!$todo && $_new['status'] != 'info') || $_old === null || $_old['status'] == 'skip') {
+      return $_new;
+    }
+    if ($todo) {
+      if (in_array($_old['status'], array('pass', 'info', 'pending')) || ($_old['status'] == 'warn' && $_new['status'] == 'fail') || ($_keep && !empty($_old['worse']))) {
+        $_new['worse'] = true;
+      }
+    }
+    // Éléments comparables seulement entre résultats du même genre : un contrôle qui vient de passer en défaut
+    // signalerait tous ses éléments (le badge du contrôle suffit), et un contrôle conforme liste parfois des
+    // éléments sans problème
+    $sameKind = $todo ? in_array($_old['status'], array('fail', 'warn')) : in_array($_old['status'], array('info', 'fail', 'warn'));
+    if (!$sameKind) {
+      return $_new;
+    }
+    $known = array();
+    $wasNew = array();
+    foreach (isset($_old['items']) ? $_old['items'] : array() as $item) {
+      $known[self::itemKey($item)] = true;
+    }
+    if ($_keep && !empty($_old['newItems'])) {
+      foreach ($_old['newItems'] as $item) {
+        $wasNew[self::itemKey($item)] = true;
+      }
+    }
+    $newItems = array();
+    foreach ($_new['items'] as $item) {
+      $key = self::itemKey($item);
+      if (strpos((string) $item, '... ') === 0 || $key === '') {
+        continue;
+      }
+      if (!isset($known[$key]) || isset($wasNew[$key])) {
+        $newItems[] = (string) $item;
+      }
+    }
+    if (count($newItems) > 0) {
+      $_new['newItems'] = $newItems;
+    }
+    return $_new;
+  }
+
+  /* ************************************************************************************ */
+  /*                                Historique des notes                                  */
+  /* ************************************************************************************ */
+
+  /** Nombre maximal d'audits gardés dans l'historique des notes */
+  const HISTORY_MAX = 365;
+
+  /** Ajoute le résultat d'un audit complet à l'historique des notes (clé de configuration « history »). */
+  private static function recordHistory($_report) {
+    $list = self::configArray('history');
+    // Premier enregistrement : on reprend l'historique de la commande « Note » de l'équipement
+    if (count($list) == 0) {
+      $list = self::scoreHistoryFromCmd();
+    }
+    $list[] = array(
+      'date' => $_report['date'],
+      'score' => $_report['score'],
+      'grade' => $_report['grade'],
+      'fail' => $_report['counts']['fail'],
+      'warn' => $_report['counts']['warn'],
+    );
+    config::save('history', json_encode(array_values(array_slice($list, -self::HISTORY_MAX))), __CLASS__);
+  }
+
+  /** Notes historisées par la commande « Note » de l'équipement (audits antérieurs à l'historique du plugin). */
+  private static function scoreHistoryFromCmd() {
+    $eqLogic = self::byLogicalId(self::LOGICAL_ID, __CLASS__);
+    $cmd = is_object($eqLogic) ? $eqLogic->getCmd('info', 'score') : null;
+    if (!is_object($cmd)) {
+      return array();
+    }
+    $rows = DB::Prepare('SELECT datetime, value FROM history WHERE cmd_id = :id1 UNION ALL SELECT datetime, value FROM historyArch WHERE cmd_id = :id2 ORDER BY datetime',
+      array('id1' => $cmd->getId(), 'id2' => $cmd->getId()), DB::FETCH_TYPE_ALL);
+    $list = array();
+    foreach (is_array($rows) ? $rows : array() as $row) {
+      if (is_numeric($row['value'])) {
+        $score = (int) round($row['value']);
+        $list[] = array('date' => $row['datetime'], 'score' => $score, 'grade' => self::gradeFor($score));
+      }
+    }
+    return array_slice($list, -self::HISTORY_MAX);
+  }
+
+  /** Historique des notes pour la page : [{date, score, grade, fail, warn}], du plus ancien au plus récent. */
+  public static function scoreHistory() {
+    $list = self::configArray('history');
+    return (count($list) > 0) ? array_values($list) : self::scoreHistoryFromCmd();
   }
 
   /** Applique la correction automatique d'un contrôle puis le revérifie. */
@@ -259,7 +419,7 @@ class auditsecurity extends eqLogic {
       throw new Exception(__('Aucune correction automatique pour ce contrôle', __FILE__) . ' : ' . $_id);
     }
     $message = auditsecurityChecks::fix($_id);
-    return array('message' => $message, 'report' => self::rerunCheck($_id));
+    return array('message' => $message, 'report' => self::getFullReport(self::rerunCheck($_id)));
   }
 
   /** Durées proposées pour ignorer un contrôle, en jours (0 = sans limite). */
@@ -398,7 +558,7 @@ class auditsecurity extends eqLogic {
     $comments = self::configArray('comments');
     $categories = auditsecurityChecks::categories();
     $checks = array();
-    $counts = array('pass' => 0, 'warn' => 0, 'fail' => 0, 'info' => 0, 'skip' => 0, 'ignored' => 0);
+    $counts = array('pass' => 0, 'warn' => 0, 'fail' => 0, 'info' => 0, 'skip' => 0, 'ignored' => 0, 'new' => 0);
     $earned = 0;
     $possible = 0;
     $serious = 0;
@@ -424,6 +584,9 @@ class auditsecurity extends eqLogic {
         'status' => $status,
         'detail' => ($result === null) ? '' : $result['detail'],
         'items' => ($result === null) ? array() : $result['items'],
+        // Nouveautés depuis l'audit précédent : éléments apparus, contrôle aggravé
+        'newItems' => ($result !== null && !empty($result['newItems'])) ? $result['newItems'] : array(),
+        'worse' => ($result !== null && !empty($result['worse'])),
         'ignored' => $isIgnored,
         'ignoredSince' => $isIgnored ? $ignored[$id]['since'] : null,
         'ignoredUntil' => $isIgnored ? $ignored[$id]['until'] : null,
@@ -437,6 +600,9 @@ class auditsecurity extends eqLogic {
         continue;
       }
       $counts[$status]++;
+      if ((in_array($status, array('fail', 'warn')) && (!empty($result['newItems']) || !empty($result['worse']))) || ($status == 'info' && !empty($result['newItems']))) {
+        $counts['new']++;
+      }
       $weight = self::WEIGHTS[$def['severity']];
       if ($weight == 0 || !in_array($status, array('pass', 'warn', 'fail'))) {
         continue;
@@ -471,6 +637,7 @@ class auditsecurity extends eqLogic {
     return array(
       'date' => ($raw === null) ? null : $raw['date'],
       'duration' => ($raw === null) ? null : $raw['duration'],
+      'previousDate' => ($raw === null || empty($raw['previousDate'])) ? null : $raw['previousDate'],
       'score' => ($raw === null) ? null : $score,
       'grade' => ($raw === null) ? null : $grade,
       'criticalCap' => $criticalFail,
@@ -480,6 +647,13 @@ class auditsecurity extends eqLogic {
       'checks' => $checks,
       'running' => (cache::byKey('auditsecurity::running')->getValue(0) == 1),
     );
+  }
+
+  /** Rapport pour la page du plugin : celui de getReport() et l'historique des notes. */
+  public static function getFullReport($_report = null) {
+    $report = ($_report === null) ? self::getReport() : $_report;
+    $report['history'] = self::scoreHistory();
+    return $report;
   }
 
   public static function gradeFor($_score) {
@@ -533,12 +707,21 @@ class auditsecurity extends eqLogic {
     }
     $new = array();
     foreach ($_report['checks'] as $check) {
-      if ($check['ignored'] || !in_array($check['status'], array('fail', 'warn'))) {
+      if ($check['ignored'] || !in_array($check['status'], array('fail', 'warn', 'info'))) {
+        continue;
+      }
+      if ($check['status'] == 'info') {
+        // Inventaires : seul un nouvel élément (clé SSH, tâche planifiée, port...) est signalé
+        if (count($check['newItems']) > 0) {
+          $new[] = $check['title'] . ' (+' . count($check['newItems']) . ')';
+        }
         continue;
       }
       $old = isset($before[$check['id']]) ? $before[$check['id']] : 'pending';
       if ($old == 'pass' || ($old == 'warn' && $check['status'] == 'fail')) {
         $new[] = $check['title'];
+      } elseif (count($check['newItems']) > 0) {
+        $new[] = $check['title'] . ' (+' . count($check['newItems']) . ')';
       }
     }
     if (count($new) > 0) {

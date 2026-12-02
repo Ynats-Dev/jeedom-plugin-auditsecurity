@@ -31,6 +31,11 @@ El informe muestra:
 
 ![Lista de controles por tratar](images/checks.png)
 
+### Seguir la evolución
+
+- **Novedades**: cada auditoría se compara con la anterior. Un elemento aparecido desde entonces lleva la etiqueta **Nuevo**, y el control indica cuántos ha ganado («+2 nuevos»). También se marca un control que era conforme, o que pasa de «A mejorar» a «No conforme». Los inventarios (servicios a la escucha, claves SSH, tareas programadas, cuentas del sistema, dispositivos registrados) también señalan sus nuevos elementos: una clave SSH o una tarea programada añadida sin que lo sepa destaca de inmediato. La cabecera del informe da el número de controles afectados; un clic muestra el filtro **Nuevos**. El mensaje de Jeedom enviado tras una auditoría (opción de notificaciones) también cita estos controles.
+- **Evolución de la nota**: la curva de la cabecera muestra la nota de las 30 últimas auditorías, con la diferencia respecto a la anterior. Pase el ratón sobre un punto para ver su fecha y el número de problemas. En el primer uso, la curva retoma el historial del comando «Nota» del equipo.
+
 ## Cálculo de la nota
 
 Cada control tiene una gravedad, que determina su peso en la nota:
@@ -88,20 +93,24 @@ En el filtro **Ignorados**, la tarjeta indica la fecha de fin y el comentario; *
 | Cuentas | Autenticación de doble factor de los administradores (si hay acceso desde Internet) | Alta | Enlace |
 | Cuentas | Más de 3 administradores | Baja | Enlace |
 | Cuentas | Cuentas sin conexión desde hace 6 meses | Baja | Enlace |
+| Cuentas | Dispositivos registrados sin usar desde hace 3 meses (conexión sin contraseña) | Baja | Automática |
 | Acceso | Protección contra la fuerza bruta (bloqueo de IP) | Alta | Automática |
 | Acceso | Lista blanca abierta a todo Internet | Alta | Automática |
 | Acceso | Sesiones de más de 7 días | Baja | Automática |
 | Acceso | Acceso externo en HTTP en lugar de HTTPS | Alta | Enlace |
+| Acceso | Conexiones SSH exitosas e intentos desde Internet (últimos 7 días) | Media | - |
 | Exposición a Internet | Puertos abiertos en el router de Internet por UPnP, en particular hacia Jeedom | Alta | - |
 | Exposición a Internet | Puertos abiertos y fallos conocidos vistos por Shodan *(opción)* | Alta | - |
 | Exposición a Internet | Dirección IP en listas negras (Spamhaus, Barracuda, SpamCop) *(opción)* | Media | - |
 | Exposición a Internet | Certificado HTTPS del acceso externo (validez, caducidad) | Alta | Enlace |
 | API | API abiertas mientras Jeedom es accesible desde Internet | Media | Automática |
 | API | Claves API demasiado cortas | Media | Automática |
+| API | Claves API de los plugins: «Acceso restringido» sin marcar cuando Jeedom es accesible desde Internet, plugins desactivados, claves cortas | Media | Enlace |
 | Jeedom | Actualización del core disponible | Media | Enlace |
 | Jeedom | Plugins por actualizar | Baja | Enlace |
 | Jeedom | Plugins instalados fuera del Market | Info | Enlace |
 | Jeedom | Logs en modo Debug | Media | Automática |
+| Jeedom | Credenciales transmitidas sin cifrar (http://usuario:contraseña@...) | Baja | - |
 | Servidor web | Carpetas log y backup y archivos de configuración descargables | Crítica | Automática |
 | Servidor web | Cabeceras de seguridad HTTP ausentes | Baja | Automática |
 | Servidor web | Versiones de Apache y PHP anunciadas | Baja | Automática |
@@ -118,6 +127,10 @@ En el filtro **Ignorados**, la tarjeta indica la fecha de fin y el comentario; *
 | Sistema | Archivos SUID/SGID en Jeedom | Alta | - |
 | Sistema | Reinicio pendiente tras una actualización | Baja | - |
 | Sistema | Permisos sudo del servidor web | Info | - |
+| Sistema | Cuentas del sistema (segunda cuenta root, sudo sin contraseña) | Alta | - |
+| Sistema | Claves SSH autorizadas | Info | - |
+| Sistema | Tareas programadas sospechosas (cron) | Alta | - |
+| Sistema | Actualizaciones de seguridad automáticas (unattended-upgrades) | Baja | - |
 | Red | Cortafuegos activo | Media | - |
 | Red | fail2ban instalado y activo (cuenta en la nota solo si Jeedom está expuesto en Internet) | Media | Automática |
 | Red | Base de datos accesible desde la red | Alta | - |
@@ -134,6 +147,9 @@ Cómo se realizan los controles sensibles:
 - **Contraseñas**: el plugin compara las contraseñas con una breve lista de contraseñas comunes, directamente con su huella. No inicia sesión y no escribe ninguna contraseña en los logs ni en el informe.
 - **Archivos descargables**: el plugin deposita un pequeño archivo testigo en las carpetas `log` y `backup`, intenta descargarlo desde la interfaz local y luego lo elimina.
 - **Actualizaciones de Debian**: el plugin simula una actualización (`apt-get -s upgrade`) a partir de las listas de paquetes ya presentes. No se instala nada.
+- **Claves SSH, cuentas y tareas programadas**: el plugin lee los archivos `authorized_keys` de las cuentas, `/etc/passwd`, las reglas sudo y los crontabs (como root). Muestra la huella de cada clave, nunca una clave privada. Una tarea programada se considera sospechosa si descarga un script para ejecutarlo, decodifica base64, abre un shell remoto o ejecuta un programa desde `/tmp`. Cada tarea indica su origen (paquete Debian, Jeedom o añadida fuera de un paquete): las añadidas fuera de un paquete aparecen primero, son las que hay que verificar.
+- **Conexiones desde Internet**: el plugin lee el registro del servidor SSH de los últimos 7 días (`journalctl`, o `/var/log/auth.log`) y la lista de direcciones bloqueadas por Jeedom. Solo conserva las direcciones públicas. Jeedom no registra la dirección de las conexiones a su interfaz web: no se analizan.
+- **Credenciales sin cifrar**: el plugin busca las direcciones `http://`, `rtsp://`, `ftp://`, `mqtt://`... que contienen un usuario y una contraseña, en los equipos, los comandos, las variables y la configuración. La contraseña se oculta en el informe.
 
 ## Configuración
 
@@ -169,6 +185,8 @@ El widget muestra la letra, la nota y los contadores; un clic abre el informe, e
 ## Informe de diagnóstico
 
 El botón **Diagnóstico**, en la parte superior de la página del plugin, prepara un informe para adjuntar a una solicitud de ayuda. La ventana muestra cada etapa y después el informe: reléalo y utilice **Copiar** o **Descargar**. Los títulos del informe están siempre en francés.
+
+El informe también lista los controles ignorados (desde cuándo, hasta cuándo, motivo anotado): no cuentan en la nota pero siguen siendo útiles para entender una situación.
 
 ![Informe de diagnóstico](images/diagnostic.png)
 

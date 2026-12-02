@@ -31,6 +31,11 @@ Der Bericht zeigt:
 
 ![Liste der zu erledigenden Prüfungen](images/checks.png)
 
+### Entwicklung verfolgen
+
+- **Neuigkeiten**: Jedes Audit wird mit dem vorherigen verglichen. Ein seitdem hinzugekommenes Element trägt die Markierung **Neu**, und die Prüfung zeigt an, wie viele hinzugekommen sind („+2 neu“). Eine Prüfung, die konform war oder von „Zu verbessern“ zu „Nicht konform“ wechselt, wird ebenfalls markiert. Auch die Bestandslisten (lauschende Dienste, SSH-Schlüssel, geplante Aufgaben, Systemkonten, registrierte Geräte) melden ihre neuen Elemente: Ein ohne Ihr Wissen hinzugefügter SSH-Schlüssel oder eine geplante Aufgabe fällt so sofort auf. Der Kopf des Berichts nennt die Zahl der betroffenen Prüfungen; ein Klick zeigt den Filter **Neu**. Die nach einem Audit gesendete Jeedom-Nachricht (Option Benachrichtigungen) nennt diese Prüfungen ebenfalls.
+- **Entwicklung der Bewertung**: Die Kurve im Kopf zeigt die Bewertung der letzten 30 Audits mit der Abweichung zum vorherigen Audit. Fahren Sie über einen Punkt, um Datum und Zahl der Probleme zu sehen. Bei der ersten Nutzung übernimmt die Kurve den Verlauf des Befehls „Bewertung“ des Geräts.
+
 ## Berechnung der Bewertung
 
 Jede Prüfung hat einen Schweregrad, der ihr Gewicht in der Bewertung bestimmt:
@@ -88,20 +93,24 @@ Im Filter **Ignoriert** zeigt die Karte das Enddatum und den Kommentar; mit **Da
 | Konten | Zwei-Faktor-Authentifizierung der Administratoren (bei Zugriff aus dem Internet) | Hoch | Link |
 | Konten | Mehr als 3 Administratoren | Niedrig | Link |
 | Konten | Konten ohne Anmeldung seit 6 Monaten | Niedrig | Link |
+| Konten | Seit 3 Monaten unbenutzte registrierte Geräte (Anmeldung ohne Passwort) | Niedrig | Automatisch |
 | Zugriff | Schutz vor Brute-Force-Angriffen (IP-Sperre) | Hoch | Automatisch |
 | Zugriff | Für das ganze Internet offene Whitelist | Hoch | Automatisch |
 | Zugriff | Sitzungen länger als 7 Tage | Niedrig | Automatisch |
 | Zugriff | Externer Zugriff über HTTP statt HTTPS | Hoch | Link |
+| Zugriff | Erfolgreiche SSH-Anmeldungen und Versuche aus dem Internet (letzte 7 Tage) | Mittel | - |
 | Internet-Erreichbarkeit | Per UPnP am Internet-Router geöffnete Ports, insbesondere zu Jeedom | Hoch | - |
 | Internet-Erreichbarkeit | Von Shodan erkannte offene Ports und bekannte Lücken *(Option)* | Hoch | - |
 | Internet-Erreichbarkeit | IP-Adresse auf Blacklists (Spamhaus, Barracuda, SpamCop) *(Option)* | Mittel | - |
 | Internet-Erreichbarkeit | HTTPS-Zertifikat des externen Zugriffs (Gültigkeit, Ablauf) | Hoch | Link |
 | API | Offene APIs, während Jeedom aus dem Internet erreichbar ist | Mittel | Automatisch |
 | API | Zu kurze API-Schlüssel | Mittel | Automatisch |
+| API | API-Schlüssel der Plugins: „Eingeschränkter Zugriff“ nicht angehakt, obwohl Jeedom aus dem Internet erreichbar ist, deaktivierte Plugins, kurze Schlüssel | Mittel | Link |
 | Jeedom | Core-Update verfügbar | Mittel | Link |
 | Jeedom | Zu aktualisierende Plugins | Niedrig | Link |
 | Jeedom | Außerhalb des Markets installierte Plugins | Info | Link |
 | Jeedom | Logs im Debug-Modus | Mittel | Automatisch |
+| Jeedom | Unverschlüsselt übertragene Zugangsdaten (http://benutzer:passwort@...) | Niedrig | - |
 | Webserver | Herunterladbare Ordner log und backup sowie Konfigurationsdateien | Kritisch | Automatisch |
 | Webserver | Fehlende HTTP-Sicherheitsheader | Niedrig | Automatisch |
 | Webserver | Preisgegebene Apache- und PHP-Versionen | Niedrig | Automatisch |
@@ -118,6 +127,10 @@ Im Filter **Ignoriert** zeigt die Karte das Enddatum und den Kommentar; mit **Da
 | System | SUID/SGID-Dateien in Jeedom | Hoch | - |
 | System | Ausstehender Neustart nach einem Update | Niedrig | - |
 | System | sudo-Rechte des Webservers | Info | - |
+| System | Systemkonten (zweites Root-Konto, sudo ohne Passwort) | Hoch | - |
+| System | Autorisierte SSH-Schlüssel | Info | - |
+| System | Verdächtige geplante Aufgaben (cron) | Hoch | - |
+| System | Automatische Sicherheitsupdates (unattended-upgrades) | Niedrig | - |
 | Netzwerk | Aktive Firewall | Mittel | - |
 | Netzwerk | fail2ban installiert und aktiv (zählt nur zur Bewertung, wenn Jeedom aus dem Internet erreichbar ist) | Mittel | Automatisch |
 | Netzwerk | Datenbank aus dem Netzwerk erreichbar | Hoch | - |
@@ -134,6 +147,9 @@ So funktionieren die sensiblen Prüfungen:
 - **Passwörter**: Das Plugin vergleicht die Passwörter direkt anhand ihres Hashes mit einer kurzen Liste häufiger Passwörter. Es meldet sich nicht an und schreibt kein Passwort in die Logs oder den Bericht.
 - **Herunterladbare Dateien**: Das Plugin legt eine kleine Testdatei in den Ordnern `log` und `backup` ab, versucht sie über die lokale Oberfläche herunterzuladen und löscht sie anschließend.
 - **Debian-Updates**: Das Plugin simuliert ein Update (`apt-get -s upgrade`) anhand der bereits vorhandenen Paketlisten. Es wird nichts installiert.
+- **SSH-Schlüssel, Konten und geplante Aufgaben**: Das Plugin liest die Dateien `authorized_keys` der Konten, `/etc/passwd`, die sudo-Regeln und die Crontabs (als root). Es zeigt den Fingerabdruck jedes Schlüssels, nie einen privaten Schlüssel. Eine geplante Aufgabe gilt als verdächtig, wenn sie ein Skript herunterlädt und ausführt, base64 decodiert, eine entfernte Shell öffnet oder ein Programm aus `/tmp` startet. Jede Aufgabe nennt ihre Herkunft (Debian-Paket, Jeedom oder außerhalb eines Pakets hinzugefügt): Die außerhalb eines Pakets hinzugefügten stehen zuerst, sie sind zu prüfen.
+- **Verbindungen aus dem Internet**: Das Plugin liest das Protokoll des SSH-Servers der letzten 7 Tage (`journalctl` oder `/var/log/auth.log`) und die Liste der von Jeedom gesperrten Adressen. Es berücksichtigt nur öffentliche Adressen. Jeedom speichert die Adresse der Anmeldungen an der Weboberfläche nicht: Sie werden nicht analysiert.
+- **Unverschlüsselte Zugangsdaten**: Das Plugin sucht Adressen `http://`, `rtsp://`, `ftp://`, `mqtt://`... mit Benutzername und Passwort in Geräten, Befehlen, Variablen und der Konfiguration. Das Passwort wird im Bericht maskiert.
 
 ## Konfiguration
 
@@ -169,6 +185,8 @@ Das Widget zeigt Note, Bewertung und Zähler; ein Klick öffnet den Bericht, das
 ## Diagnosebericht
 
 Die Schaltfläche **Diagnose** oben auf der Plugin-Seite erstellt einen Bericht für eine Hilfeanfrage. Das Fenster zeigt jeden Schritt und dann den Bericht: Lesen Sie ihn durch und verwenden Sie **Kopieren** oder **Herunterladen**. Die Überschriften des Berichts sind immer auf Französisch.
+
+Der Bericht listet auch die ignorierten Prüfungen auf (seit wann, bis wann, notierter Grund): Sie zählen nicht zur Bewertung, helfen aber, eine Situation zu verstehen.
 
 ![Diagnosebericht](images/diagnostic.png)
 

@@ -4,7 +4,8 @@ Audit Sécurité contrôle la sécurité d'une installation Jeedom et lui donne 
 
 ## Fonctionnalités
 
-- 46 contrôles : comptes et mots de passe par défaut, double authentification, force brute, liste blanche, API, HTTPS, fichiers sensibles téléchargeables, en-têtes Apache, versions de PHP et Debian, mots de passe système, SSH, NTP, mises à jour, droits des fichiers, pare-feu, fail2ban, base de données, MQTT, sauvegardes, espace disque, exposition sur Internet (UPnP, Shodan, listes noires, certificat HTTPS), droits des fichiers
+- 54 contrôles : comptes et mots de passe par défaut, double authentification, appareils enregistrés, force brute, liste blanche, connexions SSH depuis Internet, API du core et des plugins, HTTPS, identifiants transmis en clair, fichiers sensibles téléchargeables, en-têtes Apache, versions de PHP et Debian, mots de passe système, comptes système et sudo, clés SSH autorisées, tâches planifiées suspectes, SSH, NTP, mises à jour (dont automatiques), droits des fichiers, pare-feu, fail2ban, base de données, MQTT, sauvegardes, espace disque, exposition sur Internet (UPnP, Shodan, listes noires, certificat HTTPS)
+- Suivi dans le temps : courbe de la note, éléments apparus depuis l'audit précédent (nouvelle clé SSH, tâche planifiée, port, compte...) signalés et filtrables
 - Note pondérée par la gravité ; une faille critique plafonne la lettre à D
 - Corrections automatiques avec confirmation, test de la configuration et retour arrière en cas d'erreur
 - Contrôles ignorables (risque accepté)

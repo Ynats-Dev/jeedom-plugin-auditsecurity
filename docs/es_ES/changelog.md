@@ -7,6 +7,8 @@ lang: es_ES
 
 # 23/11/2026 - 0.2.0
 
+- Informe de diagnóstico: nueva sección «Controles ignorados» (fechas, autor y motivo, periodos terminados aún no purgados).
+- Seguimiento en el tiempo: etiqueta «Nuevo» en los elementos aparecidos desde la auditoría anterior (también en los inventarios: nueva clave SSH, nueva tarea programada, nuevo puerto...), filtro «Nuevos» y aviso en la cabecera; curva de la nota en las 30 últimas auditorías. Ocho nuevos controles: dispositivos registrados sin usar (con corrección automática), conexiones SSH desde Internet, claves API de los plugins (acceso restringido, plugins desactivados, claves cortas), credenciales transmitidas sin cifrar, cuentas del sistema, claves SSH autorizadas, tareas programadas sospechosas y actualizaciones de seguridad automáticas.
 - Nueva categoría «Exposición a Internet»: puertos abiertos en el router de Internet por UPnP, exposición vista por Shodan, listas negras de direcciones IP, certificado HTTPS del acceso externo
 - Pruebas mediante servicios externos (Shodan, listas negras) activables en la configuración, desactivadas por defecto
 - Nuevos controles: servicios peligrosos a la escucha, reinicio pendiente, carpetas sensibles legibles por todos (con corrección automática), archivos SUID/SGID

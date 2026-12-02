@@ -31,6 +31,11 @@ Le rapport affiche :
 
 ![Liste des contrôles à traiter](images/checks.png)
 
+### Suivre l'évolution
+
+- **Nouveautés** : chaque audit est comparé au précédent. Un élément apparu depuis porte l'étiquette **Nouveau**, et le contrôle indique combien il en a gagné (« +2 nouveaux »). Un contrôle qui était conforme, ou qui passe de « À améliorer » à « Non conforme », est aussi marqué. Les inventaires (services à l'écoute, clés SSH, tâches planifiées, comptes système, périphériques enregistrés) signalent eux aussi leurs nouveaux éléments : une clé SSH ou une tâche planifiée ajoutée à votre insu ressort ainsi immédiatement. L'en-tête du rapport donne le nombre de contrôles concernés ; un clic affiche le filtre **Nouveaux**. Le message Jeedom envoyé après un audit (option des notifications) cite aussi ces contrôles.
+- **Évolution de la note** : la courbe de l'en-tête montre la note des 30 derniers audits, avec l'écart par rapport à l'audit précédent. Survolez un point pour voir sa date et le nombre de problèmes. À la première utilisation, la courbe reprend l'historique de la commande « Note » de l'équipement.
+
 ## Calcul de la note
 
 Chaque contrôle a une gravité, qui donne son poids dans la note :
@@ -88,20 +93,24 @@ Dans le filtre **Ignorés**, la carte indique la date de fin et le commentaire ;
 | Comptes | Double authentification des administrateurs (si accès depuis Internet) | Élevée | Lien |
 | Comptes | Plus de 3 administrateurs | Faible | Lien |
 | Comptes | Comptes sans connexion depuis 6 mois | Faible | Lien |
+| Comptes | Périphériques enregistrés inutilisés depuis 3 mois (connexion sans mot de passe) | Faible | Automatique |
 | Accès | Protection contre la force brute (bannissement d'IP) | Élevée | Automatique |
 | Accès | Liste blanche ouverte à tout Internet | Élevée | Automatique |
 | Accès | Sessions de plus de 7 jours | Faible | Automatique |
 | Accès | Accès externe en HTTP au lieu de HTTPS | Élevée | Lien |
+| Accès | Connexions SSH réussies et tentatives depuis Internet (7 derniers jours) | Moyenne | - |
 | Exposition Internet | Ports ouverts sur la box Internet par UPnP, en particulier vers Jeedom | Élevée | - |
 | Exposition Internet | Ports ouverts et failles connues vus par Shodan *(option)* | Élevée | - |
 | Exposition Internet | Adresse IP sur des listes noires (Spamhaus, Barracuda, SpamCop) *(option)* | Moyenne | - |
 | Exposition Internet | Certificat HTTPS de l'accès externe (validité, expiration) | Élevée | Lien |
 | API | API ouvertes alors que Jeedom est accessible depuis Internet | Moyenne | Automatique |
 | API | Clés API trop courtes | Moyenne | Automatique |
+| API | Clés API des plugins : « Accès restreint » non coché alors que Jeedom est accessible depuis Internet, plugins désactivés, clés courtes | Moyenne | Lien |
 | Jeedom | Mise à jour du core disponible | Moyenne | Lien |
 | Jeedom | Plugins à mettre à jour | Faible | Lien |
 | Jeedom | Plugins installés hors Market | Info | Lien |
 | Jeedom | Logs en mode Debug | Moyenne | Automatique |
+| Jeedom | Identifiants transmis en clair (http://utilisateur:motdepasse@...) | Faible | - |
 | Serveur web | Dossiers log, backup et fichiers de configuration téléchargeables | Critique | Automatique |
 | Serveur web | En-têtes de sécurité HTTP absents | Faible | Automatique |
 | Serveur web | Versions d'Apache et PHP annoncées | Faible | Automatique |
@@ -118,6 +127,10 @@ Dans le filtre **Ignorés**, la carte indique la date de fin et le commentaire ;
 | Système | Fichiers SUID/SGID dans Jeedom | Élevée | - |
 | Système | Redémarrage en attente après une mise à jour | Faible | - |
 | Système | Droits sudo du serveur web | Info | - |
+| Système | Comptes système (second compte root, sudo sans mot de passe) | Élevée | - |
+| Système | Clés SSH autorisées | Info | - |
+| Système | Tâches planifiées suspectes (cron) | Élevée | - |
+| Système | Mises à jour de sécurité automatiques (unattended-upgrades) | Faible | - |
 | Réseau | Pare-feu actif | Moyenne | - |
 | Réseau | fail2ban installé et actif (compté dans la note seulement si Jeedom est exposé sur Internet) | Moyenne | Automatique |
 | Réseau | Base de données accessible depuis le réseau | Élevée | - |
@@ -134,6 +147,9 @@ Comment sont faits les contrôles sensibles :
 - **Mots de passe** : le plugin compare les mots de passe à une courte liste de mots de passe courants, directement avec leur empreinte. Il ne se connecte pas et n'écrit aucun mot de passe dans les logs ou le rapport.
 - **Fichiers téléchargeables** : le plugin dépose un petit fichier témoin dans les dossiers `log` et `backup`, essaie de le télécharger depuis l'interface locale puis le supprime.
 - **Mises à jour Debian** : le plugin simule une mise à jour (`apt-get -s upgrade`) à partir des listes de paquets déjà présentes. Rien n'est installé.
+- **Clés SSH, comptes et tâches planifiées** : le plugin lit les fichiers `authorized_keys` des comptes, `/etc/passwd`, les règles sudo et les crontabs (en root). Il affiche l'empreinte de chaque clé, jamais une clé privée. Une tâche planifiée est dite suspecte si elle télécharge un script pour l'exécuter, décode du base64, ouvre un shell distant ou lance un programme depuis `/tmp`. Chaque tâche indique son origine (paquet Debian, Jeedom ou ajoutée hors paquet) : celles ajoutées hors paquet sont listées en premier, ce sont elles à vérifier.
+- **Connexions depuis Internet** : le plugin lit le journal du serveur SSH des 7 derniers jours (`journalctl`, ou `/var/log/auth.log`) et la liste des adresses bannies par Jeedom. Il ne garde que les adresses publiques. Jeedom n'enregistre pas l'adresse des connexions à son interface web : elles ne sont pas analysées.
+- **Identifiants en clair** : le plugin cherche les adresses `http://`, `rtsp://`, `ftp://`, `mqtt://`... qui contiennent un identifiant et un mot de passe, dans les équipements, les commandes, les variables et la configuration. Le mot de passe est masqué dans le rapport.
 
 ## Configuration
 
@@ -169,6 +185,8 @@ Le widget affiche la lettre, la note et les compteurs ; un clic ouvre le rapport
 ## Rapport de diagnostic
 
 Le bouton **Diagnostic**, en haut de la page du plugin, prépare un rapport à joindre à une demande d'aide. La fenêtre montre chaque étape, puis le rapport : relisez-le, puis utilisez **Copier** ou **Télécharger**. Les intitulés du rapport sont toujours en français.
+
+Le rapport liste aussi les contrôles ignorés (depuis quand, jusqu'à quand, raison notée) : ils n'apparaissent pas dans la note mais restent utiles pour comprendre une situation.
 
 ![Rapport de diagnostic](images/diagnostic.png)
 

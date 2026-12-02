@@ -7,6 +7,8 @@ lang: en_US
 
 # 23/11/2026 - 0.2.0
 
+- Diagnostic report: new "Ignored checks" section (dates, author and reason, ended periods not yet purged).
+- Tracking over time: "New" label on items that appeared since the previous audit (including in inventories: new SSH key, new scheduled task, new port...), "New" filter and reminder in the header; score trend over the last 30 audits. Eight new checks: unused registered devices (with automatic fix), SSH logins from the Internet, plugin API keys (restricted access, disabled plugins, short keys), credentials sent in clear text, system accounts, authorised SSH keys, suspicious scheduled tasks and automatic security updates.
 - New "Internet exposure" category: ports opened on the Internet router by UPnP, exposure seen by Shodan, IP address blacklists, HTTPS certificate of the external access
 - Tests using external services (Shodan, blacklists) can be enabled in the configuration, disabled by default
 - New checks: dangerous services listening, pending reboot, sensitive folders readable by everyone (with automatic fix), SUID/SGID files

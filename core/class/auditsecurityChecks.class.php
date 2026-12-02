@@ -148,8 +148,24 @@ class auditsecurityChecks {
         'recommendation' => __('Désactivez ou supprimez les comptes sans connexion depuis plus de 6 mois.', __FILE__),
         'fix' => $linkUsers,
       ),
+      'registered_devices' => array(
+        'category' => 'accounts',
+        'severity' => 'low',
+        'title' => __('Périphériques enregistrés', __FILE__),
+        'description' => __('Un périphérique enregistré (case « Enregistrer cet ordinateur » à la connexion, application mobile) se reconnecte sans mot de passe ni double authentification. Un ancien téléphone, un ordinateur prêté ou vendu garde cet accès tant qu\'il n\'est pas supprimé. Un périphérique apparu depuis l\'audit précédent est signalé : si vous ne le reconnaissez pas, supprimez-le.', __FILE__),
+        'recommendation' => __('Supprimez les périphériques inutilisés depuis plus de 3 mois avec la correction automatique, ou un par un dans Réglages > Système > Utilisateurs, section « Périphérique(s) enregistré(s) » : chaque périphérique y est identifié par le début de sa clé, affiché ici, avec son adresse IP et sa date.', __FILE__),
+        'fix' => array('type' => 'auto', 'label' => __('Supprimer les périphériques inutilisés', __FILE__), 'confirm' => __('Les périphériques enregistrés inutilisés depuis plus de 3 mois (ou sans date d\'utilisation) seront supprimés : ils devront se reconnecter avec le mot de passe.', __FILE__)),
+      ),
 
       /* ------------------------------ Accès ------------------------------ */
+      'remote_logins' => array(
+        'category' => 'access',
+        'severity' => 'medium',
+        'title' => __('Connexions depuis Internet', __FILE__),
+        'description' => __('Le plugin lit le journal du serveur SSH des 7 derniers jours et la liste des adresses bannies par Jeedom. Une connexion SSH réussie depuis une adresse publique que vous ne reconnaissez pas est un signe d\'intrusion. Jeedom ne journalise pas l\'adresse des connexions à son interface web : elles ne sont pas analysées.', __FILE__),
+        'recommendation' => __('Vérifiez que chaque connexion listée vient bien de vous. Sinon, changez les mots de passe, retirez les clés SSH inconnues et fermez l\'accès SSH depuis Internet (VPN de préférence).', __FILE__),
+        'fix' => null,
+      ),
       'bruteforce' => array(
         'category' => 'access',
         'severity' => 'high',
@@ -235,6 +251,15 @@ class auditsecurityChecks {
         'fix' => array('type' => 'auto', 'label' => __('Régénérer les clés trop courtes', __FILE__), 'confirm' => __('De nouvelles clés vont être générées. Tous les services qui utilisent les anciennes clés devront être reconfigurés.', __FILE__)),
       ),
 
+      'plugin_api_keys' => array(
+        'category' => 'api',
+        'severity' => 'medium',
+        'title' => __('Clés API des plugins', __FILE__),
+        'description' => __('Chaque plugin a sa propre clé API, que son démon ou des services externes utilisent pour joindre Jeedom. Tant que la case « Accès restreint » n\'est pas cochée, cette clé ouvre toute l\'API de Jeedom (configuration, commandes, scénarios), pas seulement le plugin : une clé qui fuit (log, capture d\'écran, appareil compromis) donne alors la main sur toute la maison. Avec l\'accès « Activé », elle fonctionne depuis n\'importe quelle adresse, donc depuis Internet si Jeedom y est accessible.', __FILE__),
+        'recommendation' => __('Dans Réglages > Système > Configuration, onglet API, pour chaque plugin listé : 1) cochez « Accès restreint » (la clé ne sert plus qu\'au plugin lui-même) ; 2) si le plugin n\'est jamais appelé depuis Internet, réglez « Accès API » sur « IP blanche » (réseau local) ou « Localhost » (démon sur la box), et laissez « Activé » pour ceux qui le sont (assistant vocal, application mobile hors de chez vous, webhooks). Plugin désactivé : réglez l\'accès sur « Désactivé ». Clé trop courte : régénérez-la, puis redémarrez le démon du plugin. Après chaque changement, vérifiez que le plugin fonctionne toujours.', __FILE__),
+        'fix' => $linkApi,
+      ),
+
       /* ----------------------------- Jeedom ------------------------------ */
       'core_update' => array(
         'category' => 'jeedom',
@@ -267,6 +292,14 @@ class auditsecurityChecks {
         'description' => __('En Debug, les logs peuvent contenir des mots de passe, clés API ou jetons, et grossissent jusqu\'à saturer le disque.', __FILE__),
         'recommendation' => __('N\'activez le niveau Debug que le temps d\'un diagnostic.', __FILE__),
         'fix' => array('type' => 'auto', 'label' => __('Remettre les niveaux par défaut', __FILE__), 'confirm' => __('Les logs listés repasseront au niveau par défaut de Jeedom (Erreur pour le niveau global).', __FILE__)),
+      ),
+      'cleartext_credentials' => array(
+        'category' => 'jeedom',
+        'severity' => 'low',
+        'title' => __('Identifiants transmis en clair', __FILE__),
+        'description' => __('Une adresse du type http://utilisateur:motdepasse@appareil (caméra, flux RTSP, serveur FTP, MQTT...) envoie l\'identifiant et le mot de passe sans chiffrement : n\'importe quel appareil du réseau peut les lire. Le plugin cherche ces adresses dans les équipements, les commandes, les variables et la configuration.', __FILE__),
+        'recommendation' => __('Utilisez la version chiffrée (https, rtsps, mqtts) quand l\'appareil la propose, un mot de passe propre à cet appareil, et isolez les caméras et objets connectés sur un réseau séparé.', __FILE__),
+        'fix' => null,
       ),
 
       /* ---------------------------- Serveur web --------------------------- */
@@ -398,6 +431,38 @@ class auditsecurityChecks {
         'title' => __('Droits sudo du serveur web', __FILE__),
         'description' => __('Jeedom a besoin que le serveur web (www-data) puisse lancer des commandes en root. En conséquence, une faille dans Jeedom ou un plugin donne le contrôle total du système : d\'où l\'importance des autres points de cet audit.', __FILE__),
         'recommendation' => __('Rien à corriger : c\'est nécessaire au fonctionnement de Jeedom. Limitez l\'exposition de l\'interface et n\'installez que des plugins de confiance.', __FILE__),
+        'fix' => null,
+      ),
+      'system_accounts' => array(
+        'category' => 'system',
+        'severity' => 'high',
+        'title' => __('Comptes système', __FILE__),
+        'description' => __('Liste des comptes du système qui peuvent ouvrir une session. Un second compte avec l\'identifiant 0 a les droits root : c\'est un signe classique de compromission. Un compte qui peut utiliser sudo sans mot de passe donne les droits root à quiconque l\'utilise. Un compte apparu depuis l\'audit précédent est signalé.', __FILE__),
+        'recommendation' => __('Supprimez les comptes inconnus ou inutiles, retirez NOPASSWD des règles sudo (hors www-data, nécessaire à Jeedom). Un compte inconnu avec l\'identifiant 0 : considérez la box comme compromise.', __FILE__),
+        'fix' => null,
+      ),
+      'ssh_authorized_keys' => array(
+        'category' => 'system',
+        'severity' => 'info',
+        'title' => __('Clés SSH autorisées', __FILE__),
+        'description' => __('Une clé SSH autorisée permet de se connecter sans mot de passe, et elle reste valable si le mot de passe change. Ajouter sa clé est la première chose que fait un attaquant pour garder l\'accès. Une clé apparue depuis l\'audit précédent est signalée.', __FILE__),
+        'recommendation' => __('Vérifiez que vous connaissez chaque clé (son empreinte s\'affiche avec ssh-keygen -lf sur l\'ordinateur qui la possède) et retirez les autres du fichier authorized_keys.', __FILE__),
+        'fix' => null,
+      ),
+      'system_cron' => array(
+        'category' => 'system',
+        'severity' => 'high',
+        'title' => __('Tâches planifiées du système', __FILE__),
+        'description' => __('Les tâches planifiées (cron) du système et des comptes. Un attaquant y ajoute souvent une tâche qui télécharge et lance un programme, pour revenir même après un redémarrage. Les tâches qui ressemblent à ces techniques sont signalées, et une tâche apparue depuis l\'audit précédent est marquée. Les minuteries systemd ne sont pas analysées.', __FILE__),
+        'recommendation' => __('Identifiez l\'origine de chaque tâche inconnue. Une tâche suspecte que vous n\'avez pas créée : considérez la box comme compromise (restauration d\'une sauvegarde saine sur un système réinstallé, changement de tous les mots de passe).', __FILE__),
+        'fix' => null,
+      ),
+      'unattended_upgrades' => array(
+        'category' => 'system',
+        'severity' => 'low',
+        'title' => __('Mises à jour de sécurité automatiques', __FILE__),
+        'description' => __('Le paquet unattended-upgrades installe chaque jour les correctifs de sécurité de Debian, sans attendre une intervention. Par défaut, il ne prend que les mises à jour de sécurité, ce qui limite le risque de casser Jeedom. Pendant son passage quotidien (quelques minutes), apt est occupé : si l\'installation des dépendances d\'un plugin échoue à ce moment-là, relancez-la.', __FILE__),
+        'recommendation' => __('Installez-le et activez-le : sudo apt install unattended-upgrades puis sudo dpkg-reconfigure -plow unattended-upgrades.', __FILE__),
         'fix' => null,
       ),
 
@@ -1201,6 +1266,9 @@ class auditsecurityChecks {
 
   private static function check_debug_logs() {
     $debug = self::debugLogs();
+    if (isset($debug['auditsecurity'])) {
+      $debug['auditsecurity'] .= ' (' . __('ce plugin : remettez-le par défaut une fois le diagnostic terminé', __FILE__) . ')';
+    }
     if (count($debug) > 0) {
       return self::warn(sprintf(__('%d log(s) en mode Debug.', __FILE__), count($debug)), array_values($debug));
     }
@@ -2473,5 +2541,555 @@ class auditsecurityChecks {
       return self::warn($detail);
     }
     return self::pass($detail);
+  }
+
+  /* ************************************************************************************ */
+  /*                     Analyses de surveillance (inventaires, intrusions)               */
+  /* ************************************************************************************ */
+
+  /** Ancienneté maximale, en jours, d'un appareil enregistré encore utilisé */
+  const DEVICE_MAX_DAYS = 90;
+
+  /** Vrai si l'adresse est une IPv4 ou IPv6 publique. */
+  private static function isPublicAddress($_ip) {
+    if (filter_var($_ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+      return !auditsecurityTools::isNonPublicIp($_ip);
+    }
+    return (bool) filter_var($_ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+  }
+
+  /** Appareils enregistrés des comptes actifs : [{user, rdk, date, ip, stale}]. */
+  private static function registeredDevices() {
+    $limit = strtotime('-' . self::DEVICE_MAX_DAYS . ' days');
+    $devices = array();
+    foreach (self::activeUsers() as $user) {
+      $list = $user->getOptions('registerDevice', array());
+      if (!is_array($list)) {
+        continue;
+      }
+      foreach ($list as $rdk => $device) {
+        $date = (is_array($device) && !empty($device['datetime'])) ? strtotime($device['datetime']) : false;
+        $devices[] = array(
+          'user' => $user,
+          'rdk' => (string) $rdk,
+          'date' => $date,
+          'ip' => (is_array($device) && !empty($device['ip'])) ? (string) $device['ip'] : '',
+          'stale' => ($date === false || $date < $limit),
+        );
+      }
+    }
+    return $devices;
+  }
+
+  private static function check_registered_devices() {
+    $devices = self::registeredDevices();
+    if (count($devices) == 0) {
+      return self::pass(__('Aucun périphérique enregistré.', __FILE__));
+    }
+    $items = array();
+    $stale = 0;
+    foreach ($devices as $device) {
+      // Même identification que la page Utilisateurs de Jeedom : les 20 premiers caractères de la clé
+      $text = sprintf(__('%s, périphérique %s', __FILE__), $device['user']->getLogin(), substr($device['rdk'], 0, 20) . '…') . ' : '
+        . (($device['date'] === false) ? __('date d\'utilisation inconnue', __FILE__) : sprintf(__('dernière utilisation le %s', __FILE__), date('d/m/Y', $device['date'])));
+      if ($device['ip'] !== '') {
+        $text .= ' ' . sprintf(__('depuis %s', __FILE__), $device['ip']) . (self::isPublicAddress($device['ip']) ? ' (' . __('Internet', __FILE__) . ')' : '');
+      }
+      if ($device['stale']) {
+        $stale++;
+        $text .= ' (' . __('inutilisé', __FILE__) . ')';
+      }
+      $items[] = $text;
+    }
+    if ($stale > 0) {
+      return self::warn(sprintf(__('%d périphérique(s) enregistré(s), dont %d inutilisé(s) depuis plus de 3 mois : supprimez-les.', __FILE__), count($devices), $stale), $items);
+    }
+    $result = self::info(sprintf(__('%d périphérique(s) enregistré(s), tous utilisés ces 3 derniers mois. Vérifiez que vous les reconnaissez.', __FILE__), count($devices)), $items);
+    return self::noFix($result);
+  }
+
+  private static function fix_registered_devices() {
+    $removed = 0;
+    foreach (self::activeUsers() as $user) {
+      $list = $user->getOptions('registerDevice', array());
+      if (!is_array($list) || count($list) == 0) {
+        continue;
+      }
+      $keep = array();
+      foreach (self::registeredDevices() as $device) {
+        if ($device['user']->getId() == $user->getId() && !$device['stale']) {
+          $keep[$device['rdk']] = $list[$device['rdk']];
+        }
+      }
+      if (count($keep) < count($list)) {
+        $removed += count($list) - count($keep);
+        $user->setOptions('registerDevice', $keep);
+        $user->save();
+      }
+    }
+    return sprintf(__('%d périphérique(s) supprimé(s).', __FILE__), $removed);
+  }
+
+  /** Lignes du journal SSH utiles (connexions réussies et échecs) des 7 derniers jours, ou null si illisible. */
+  private static function sshAuthLog() {
+    if (!auditsecurityTools::canRoot()) {
+      return null;
+    }
+    $filter = "grep -E 'Accepted |Failed password|Invalid user' | tail -n 20000";
+    if (auditsecurityTools::hasBinary('journalctl')) {
+      $res = auditsecurityTools::execRoot('sh -c ' . escapeshellarg("journalctl -q --no-pager -o short-iso --since '-7 days' -t sshd -t sshd-session 2>/dev/null | " . $filter), 30);
+      if (trim($res['output']) !== '') {
+        return $res['output'];
+      }
+    }
+    // Repli : journaux texte de rsyslog (une à deux semaines selon la rotation)
+    $res = auditsecurityTools::execRoot('sh -c ' . escapeshellarg('cat /var/log/auth.log /var/log/auth.log.1 2>/dev/null | grep sshd | ' . $filter), 30);
+    return $res['output'];
+  }
+
+  /** Date lisible au début d'une ligne de journal (ISO ou format syslog). */
+  private static function logLineDate($_line) {
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/', $_line, $m)) {
+      return $m[3] . '/' . $m[2] . '/' . $m[1] . ' ' . $m[4];
+    }
+    return trim(substr($_line, 0, 12));
+  }
+
+  private static function check_remote_logins() {
+    if (auditsecurityTools::isDocker()) {
+      return self::skip(__('Conteneur Docker : les connexions SSH se surveillent sur le système hôte.', __FILE__));
+    }
+    // Adresses publiques bannies par Jeedom (trop d'échecs de connexion à l'interface ou à l'API)
+    $banned = 0;
+    $bans = json_decode((string) cache::byKey('security::banip')->getValue('[]'), true);
+    foreach (is_array($bans) ? $bans : array() as $ip => $time) {
+      if (self::isPublicAddress($ip)) {
+        $banned++;
+      }
+    }
+    $success = array();
+    $failures = array();
+    $log = (self::sshConfig() === null) ? '' : self::sshAuthLog();
+    foreach (explode("\n", (string) $log) as $line) {
+      if (preg_match('/Accepted (\S+) for (\S+) from (\S+)/', $line, $m)) {
+        if (self::isPublicAddress($m[3])) {
+          $key = $m[3] . '|' . $m[2];
+          $success[$key] = array('ip' => $m[3], 'user' => $m[2], 'method' => $m[1], 'date' => self::logLineDate($line), 'count' => isset($success[$key]) ? $success[$key]['count'] + 1 : 1);
+        }
+      } elseif (preg_match('/(?:Failed password for (?!invalid user )\S+|Invalid user \S* ?) from (\S+)/', $line, $m)) {
+        if (self::isPublicAddress($m[1])) {
+          $failures[$m[1]] = isset($failures[$m[1]]) ? $failures[$m[1]] + 1 : 1;
+        }
+      }
+    }
+    $attempts = array();
+    if (count($failures) > 0) {
+      $attempts[] = sprintf(__('%d échec(s) de connexion SSH depuis %d adresse(s) publique(s)', __FILE__), array_sum($failures), count($failures));
+    }
+    if ($banned > 0) {
+      $attempts[] = sprintf(__('%d adresse(s) publique(s) bannie(s) par Jeedom', __FILE__), $banned);
+    }
+    $attemptText = (count($attempts) > 0) ? ' ' . sprintf(__('Tentatives : %s.', __FILE__), implode(', ', $attempts)) : '';
+    if (count($success) > 0) {
+      $items = array();
+      foreach ($success as $login) {
+        $items[] = $login['ip'] . ' : ' . sprintf(__('%s (%s), %d connexion(s), dernière le %s', __FILE__), $login['user'], $login['method'], $login['count'], $login['date']);
+      }
+      return self::warn(sprintf(__('%d connexion(s) SSH réussie(s) depuis Internet ces 7 derniers jours : vérifiez qu\'elles viennent bien de vous.', __FILE__), array_sum(array_column($success, 'count'))) . $attemptText, $items);
+    }
+    if (count($attempts) > 0) {
+      return self::info(__('Aucune connexion SSH réussie depuis Internet ces 7 derniers jours, mais Jeedom reçoit des tentatives depuis Internet.', __FILE__) . $attemptText);
+    }
+    if ($log === null) {
+      return self::info(__('Aucune adresse publique bannie par Jeedom. Journal SSH illisible sans les droits root.', __FILE__));
+    }
+    return self::pass(__('Aucune connexion ni tentative depuis Internet détectée ces 7 derniers jours.', __FILE__));
+  }
+
+  /** Clés API des plugins : [{id, name, installed, active, mode, restricted, length}]. */
+  private static function pluginApiKeys() {
+    $rows = DB::Prepare("SELECT `plugin`, `value` FROM `config` WHERE `key` = 'api' AND `plugin` NOT IN ('core', 'auditsecurity')", array(), DB::FETCH_TYPE_ALL);
+    $keys = array();
+    foreach (is_array($rows) ? $rows : array() as $row) {
+      if (trim((string) $row['value']) === '') {
+        continue;
+      }
+      $entry = array('id' => $row['plugin'], 'name' => $row['plugin'], 'installed' => false, 'active' => false, 'length' => strlen((string) $row['value']),
+        'mode' => config::byKey('api::' . $row['plugin'] . '::mode', 'core', 'enable'),
+        // Accès restreint : la clé ne permet plus d'appeler les méthodes du core (seulement celles du plugin)
+        'restricted' => (bool) config::byKey('api::' . $row['plugin'] . '::restricted', 'core', 0));
+      try {
+        $plugin = plugin::byId($row['plugin']);
+        $entry['installed'] = true;
+        $entry['active'] = ($plugin->isActive() == 1);
+        $entry['name'] = $plugin->getName();
+      } catch (Throwable $e) {
+        // Plugin désinstallé : sa clé est restée dans la configuration
+      }
+      $keys[] = $entry;
+    }
+    return $keys;
+  }
+
+  private static function check_plugin_api_keys() {
+    $keys = self::pluginApiKeys();
+    if (count($keys) == 0) {
+      return self::pass(__('Aucun plugin n\'a de clé API.', __FILE__));
+    }
+    $external = self::externalAccess();
+    $disabled = array();
+    $short = array();
+    $open = array();
+    $leftovers = array();
+    foreach ($keys as $key) {
+      if (!$key['installed']) {
+        $leftovers[] = $key['name'] . ' : ' . __('plugin désinstallé, clé sans effet restée dans la configuration', __FILE__);
+        continue;
+      }
+      if (!$key['active'] && $key['mode'] != 'disable') {
+        $disabled[] = $key['name'] . ' : ' . __('plugin désactivé, réglez l\'accès API sur « Désactivé »', __FILE__);
+        continue;
+      }
+      if ($key['length'] < 32) {
+        $short[] = $key['name'] . ' : ' . sprintf(__('clé de %d caractères, à régénérer', __FILE__), $key['length']);
+      }
+      if ($key['active'] && $key['mode'] == 'enable' && !$key['restricted'] && $external != '') {
+        $open[] = $key['name'] . ' : ' . __('cochez « Accès restreint », puis « IP blanche » ou « Localhost » s\'il n\'est pas appelé depuis Internet', __FILE__);
+      }
+    }
+    $items = array_merge($disabled, $short, $open, $leftovers);
+    $parts = array();
+    if (count($open) > 0) {
+      $parts[] = sprintf(__('Jeedom est accessible depuis Internet (%s) et la clé de %d plugin(s) ouvre toute l\'API de Jeedom depuis n\'importe quelle adresse.', __FILE__), $external, count($open));
+    }
+    if (count($disabled) > 0) {
+      $parts[] = sprintf(__('%d plugin(s) désactivé(s) gardent leur API ouverte.', __FILE__), count($disabled));
+    }
+    if (count($short) > 0) {
+      $parts[] = sprintf(__('%d clé(s) trop courte(s).', __FILE__), count($short));
+    }
+    if (count($parts) > 0) {
+      return self::warn(implode(' ', $parts) . ' ' . __('Réglages dans Configuration > API (voir « Que faire »).', __FILE__), $items);
+    }
+    if (count($leftovers) > 0) {
+      return self::info(sprintf(__('%d clé(s) API de plugin sans problème. Il reste des clés de plugins désinstallés, sans effet.', __FILE__), count($keys) - count($leftovers)), $leftovers);
+    }
+    return self::pass(($external == '')
+      ? sprintf(__('%d clé(s) API de plugin. Jeedom n\'est pas accessible depuis Internet : pensez à cocher « Accès restreint » si vous l\'ouvrez.', __FILE__), count($keys))
+      : sprintf(__('%d clé(s) API de plugin, toutes restreintes ou limitées à certaines adresses.', __FILE__), count($keys)));
+  }
+
+  /** Adresses avec identifiants envoyés sans chiffrement trouvées dans un texte (mot de passe masqué). */
+  private static function cleartextUrls($_text) {
+    // Les configurations sont en JSON : les « / » y sont échappés
+    $text = str_replace('\\/', '/', (string) $_text);
+    $found = array();
+    if (preg_match_all('#\b(https?|rtsp|rtmp|ftp|mqtt|ws|telnet)://([^\s:/@"\'\\\\<>]+):([^\s/@"\'\\\\<>]+)@([A-Za-z0-9.\-\[\]:]+)#i', $text, $matches, PREG_SET_ORDER)) {
+      foreach ($matches as $m) {
+        if (strtolower($m[1]) == 'https' || $m[3] === '') {
+          continue;
+        }
+        $found[] = strtolower($m[1]) . '://' . $m[2] . ':****@' . $m[4];
+      }
+    }
+    return array_values(array_unique($found));
+  }
+
+  private static function check_cleartext_credentials() {
+    $items = array();
+    $add = function ($_label, $_text) use (&$items) {
+      foreach (self::cleartextUrls($_text) as $url) {
+        $items[] = $_label . ' : ' . $url;
+      }
+    };
+    foreach ((array) DB::Prepare("SELECT `id`, `configuration` FROM `eqLogic` WHERE `configuration` LIKE '%@%'", array(), DB::FETCH_TYPE_ALL) as $row) {
+      if (count(self::cleartextUrls($row['configuration'])) == 0) {
+        continue;
+      }
+      $eqLogic = eqLogic::byId($row['id']);
+      $add(is_object($eqLogic) ? $eqLogic->getHumanName() . ' (' . $eqLogic->getEqType_name() . ')' : __('Équipement', __FILE__) . ' ' . $row['id'], $row['configuration']);
+    }
+    foreach ((array) DB::Prepare("SELECT `id`, `configuration` FROM `cmd` WHERE `configuration` LIKE '%@%'", array(), DB::FETCH_TYPE_ALL) as $row) {
+      if (count(self::cleartextUrls($row['configuration'])) == 0) {
+        continue;
+      }
+      $cmd = cmd::byId($row['id']);
+      $add(is_object($cmd) ? $cmd->getHumanName() : __('Commande', __FILE__) . ' ' . $row['id'], $row['configuration']);
+    }
+    foreach ((array) DB::Prepare("SELECT `key`, `value` FROM `dataStore` WHERE `value` LIKE '%@%'", array(), DB::FETCH_TYPE_ALL) as $row) {
+      $add(__('Variable', __FILE__) . ' ' . $row['key'], $row['value']);
+    }
+    foreach ((array) DB::Prepare("SELECT `plugin`, `key`, `value` FROM `config` WHERE `value` LIKE '%@%' AND `plugin` != 'auditsecurity'", array(), DB::FETCH_TYPE_ALL) as $row) {
+      $add(sprintf(__('Configuration %s (%s)', __FILE__), ($row['plugin'] == 'core') ? 'Jeedom' : $row['plugin'], $row['key']), $row['value']);
+    }
+    $items = array_values(array_unique($items));
+    if (count($items) > 0) {
+      $total = count($items);
+      if ($total > 50) {
+        $items = array_slice($items, 0, 50);
+        $items[] = '... ' . sprintf(__('et %d autre(s)', __FILE__), $total - 50);
+      }
+      return self::warn(sprintf(__('%d adresse(s) avec identifiant et mot de passe envoyés sans chiffrement.', __FILE__), $total), $items);
+    }
+    return self::pass(__('Aucune adresse avec identifiants non chiffrés trouvée.', __FILE__));
+  }
+
+  /** Comptes de /etc/passwd : {login => {uid, home, shell}}. */
+  private static function systemAccounts() {
+    $accounts = array();
+    foreach (explode("\n", (string) @file_get_contents('/etc/passwd')) as $line) {
+      $cols = explode(':', trim($line));
+      if (count($cols) >= 7) {
+        $accounts[$cols[0]] = array('uid' => intval($cols[2]), 'home' => $cols[5], 'shell' => $cols[6]);
+      }
+    }
+    return $accounts;
+  }
+
+  private static function hasLoginShell($_shell) {
+    return $_shell !== '' && !preg_match('#(nologin|false|sync|shutdown|halt)$#', $_shell);
+  }
+
+  private static function check_system_accounts() {
+    if (auditsecurityTools::isDocker()) {
+      return self::skip(__('Conteneur Docker : les comptes se gèrent sur le système hôte.', __FILE__));
+    }
+    $accounts = self::systemAccounts();
+    if (count($accounts) == 0) {
+      return self::skip(__('Impossible de lire /etc/passwd.', __FILE__));
+    }
+    // Membres des groupes d'administration
+    $admins = array();
+    foreach (explode("\n", (string) @file_get_contents('/etc/group')) as $line) {
+      $cols = explode(':', trim($line));
+      if (count($cols) >= 4 && in_array($cols[0], array('sudo', 'admin', 'wheel'))) {
+        foreach (array_filter(explode(',', $cols[3])) as $member) {
+          $admins[$member] = $cols[0];
+        }
+      }
+    }
+    $items = array();
+    $rootClones = 0;
+    foreach ($accounts as $login => $account) {
+      if ($account['uid'] === 0 && $login !== 'root') {
+        $rootClones++;
+        $items[] = $login . ' : ' . __('identifiant 0, droits root complets', __FILE__);
+        continue;
+      }
+      $human = ($account['uid'] === 0) || ($account['uid'] >= 1000 && $account['uid'] < 65534);
+      if (!$human || !self::hasLoginShell($account['shell'])) {
+        continue;
+      }
+      $items[] = $login . ' : ' . sprintf(__('UID %d, %s', __FILE__), $account['uid'], $account['shell'])
+        . (isset($admins[$login]) ? ', ' . sprintf(__('administrateur (groupe %s)', __FILE__), $admins[$login]) : '');
+    }
+    // Règles sudo sans mot de passe (hors www-data, nécessaire à Jeedom)
+    $nopasswd = 0;
+    $note = '';
+    if (auditsecurityTools::canRoot()) {
+      $res = auditsecurityTools::execRoot('sh -c ' . escapeshellarg('for f in /etc/sudoers /etc/sudoers.d/*; do [ -f "$f" ] && sed "s#^#$f\t#" "$f"; done'), 10);
+      foreach (explode("\n", $res['output']) as $line) {
+        $parts = explode("\t", $line, 2);
+        if (count($parts) < 2) {
+          continue;
+        }
+        $rule = trim($parts[1]);
+        if ($rule === '' || $rule[0] === '#' || stripos($rule, 'Defaults') === 0 || stripos($rule, 'NOPASSWD') === false) {
+          continue;
+        }
+        $who = preg_split('/\s+/', $rule)[0];
+        if (in_array($who, array('www-data', 'root'))) {
+          continue;
+        }
+        $nopasswd++;
+        $items[] = sprintf(__('sudo sans mot de passe pour %s', __FILE__), $who) . ' : ' . basename($parts[0]);
+      }
+    } else {
+      $note = ' ' . __('Règles sudo non vérifiées (droits root indisponibles).', __FILE__);
+    }
+    if ($rootClones > 0) {
+      return self::fail(sprintf(__('%d compte(s) autre(s) que root avec l\'identifiant 0.', __FILE__), $rootClones) . $note, $items);
+    }
+    if ($nopasswd > 0) {
+      return self::warn(sprintf(__('%d règle(s) sudo sans mot de passe en plus de celle de Jeedom.', __FILE__), $nopasswd) . $note, $items);
+    }
+    return self::info(sprintf(__('%d compte(s) peuvent ouvrir une session. Vérifiez que vous les connaissez tous.', __FILE__), count($items)) . $note, $items);
+  }
+
+  /** Empreinte SHA256 d'une clé publique SSH, au format de ssh-keygen -l. */
+  private static function sshFingerprint($_blob) {
+    $raw = base64_decode($_blob, true);
+    if ($raw === false) {
+      return '';
+    }
+    return 'SHA256:' . rtrim(base64_encode(hash('sha256', $raw, true)), '=');
+  }
+
+  private static function check_ssh_authorized_keys() {
+    if (auditsecurityTools::isDocker()) {
+      return self::skip(__('Conteneur Docker : les accès SSH se gèrent sur le système hôte.', __FILE__));
+    }
+    if (self::sshConfig() === null) {
+      return self::pass(__('Serveur SSH non installé.', __FILE__));
+    }
+    if (!auditsecurityTools::canRoot()) {
+      return self::skip(__('Droits root indisponibles : impossible de lire les clés des comptes.', __FILE__));
+    }
+    $files = array();
+    foreach (self::systemAccounts() as $login => $account) {
+      if ($account['home'] !== '' && $account['home'] !== '/' && $account['home'] !== '/nonexistent') {
+        foreach (array('authorized_keys', 'authorized_keys2') as $name) {
+          $files[rtrim($account['home'], '/') . '/.ssh/' . $name] = $login;
+        }
+      }
+    }
+    $script = 'for f in ' . implode(' ', array_map('escapeshellarg', array_keys($files))) . '; do [ -f "$f" ] && sed "s#^#$f\t#" "$f"; done';
+    $res = auditsecurityTools::execRoot('sh -c ' . escapeshellarg($script), 15);
+    $items = array();
+    $accounts = array();
+    foreach (explode("\n", $res['output']) as $line) {
+      $parts = explode("\t", $line, 2);
+      if (count($parts) < 2 || !isset($files[$parts[0]])) {
+        continue;
+      }
+      $entry = trim($parts[1]);
+      if ($entry === '' || $entry[0] === '#') {
+        continue;
+      }
+      if (!preg_match('/(?:^|\s)((?:ssh|ecdsa|sk)-[\w@.\-]+)\s+([A-Za-z0-9+\/=]{20,})(?:\s+(.*))?$/', $entry, $m)) {
+        continue;
+      }
+      $options = trim(substr($entry, 0, strpos($entry, $m[1])));
+      $comment = isset($m[3]) ? trim($m[3]) : '';
+      if (function_exists('mb_strimwidth')) {
+        $comment = mb_strimwidth($comment, 0, 60, '…', 'UTF-8');
+      }
+      $login = $files[$parts[0]];
+      $accounts[$login] = true;
+      $items[] = $login . ', ' . self::sshFingerprint($m[2]) . ' (' . $m[1] . ($comment !== '' ? ', ' . $comment : '') . ')'
+        . ($options !== '' ? ' ' . __('avec restrictions', __FILE__) : '');
+    }
+    if (count($items) == 0) {
+      return self::pass(__('Aucune clé SSH autorisée.', __FILE__));
+    }
+    return self::info(sprintf(__('%d clé(s) SSH autorisée(s) sur %d compte(s) : chacune ouvre un accès sans mot de passe.', __FILE__), count($items), count($accounts)), $items);
+  }
+
+  /** Vrai si la commande d'une tâche planifiée ressemble à une technique d'attaque connue. */
+  private static function isSuspiciousCron($_command) {
+    return (bool) preg_match('#(curl|wget)\b[^|;]*\|\s*(sudo\s+)?(ba|da|z)?sh\b|base64\s+(-d|--decode)|/dev/tcp/|\bnc(at)?\b[^;|]*\s-[ec]\s|(^|[;&|]\s*)(sudo\s+)?((ba|da)?sh\s+)?(/tmp|/var/tmp|/dev/shm)/\S+|python[0-9.]*\s+-c|perl\s+-e|bash\s+-i|\bmkfifo\b|xmrig|minerd|cpuminer#i', $_command);
+  }
+
+  private static function check_system_cron() {
+    if (auditsecurityTools::isDocker()) {
+      return self::skip(__('Conteneur Docker : les tâches planifiées du système sont sur l\'hôte.', __FILE__));
+    }
+    // Fichiers au format système (avec le compte) puis crontabs des comptes (sans le compte)
+    $sources = array();
+    foreach (array_merge(array('/etc/crontab'), glob('/etc/cron.d/*') ?: array()) as $file) {
+      if (is_file($file) && is_readable($file)) {
+        $sources[] = array('file' => $file, 'user' => null, 'content' => (string) @file_get_contents($file));
+      }
+    }
+    if (auditsecurityTools::canRoot()) {
+      $res = auditsecurityTools::execRoot('sh -c ' . escapeshellarg('for f in /var/spool/cron/crontabs/*; do [ -f "$f" ] && sed "s#^#$f\t#" "$f"; done'), 10);
+      $byFile = array();
+      foreach (explode("\n", $res['output']) as $line) {
+        $parts = explode("\t", $line, 2);
+        if (count($parts) == 2) {
+          $byFile[$parts[0]][] = $parts[1];
+        }
+      }
+      foreach ($byFile as $file => $lines) {
+        $sources[] = array('file' => $file, 'user' => basename($file), 'content' => implode("\n", $lines));
+      }
+    } else {
+      $res = auditsecurityTools::exec('crontab -l 2>/dev/null', 5);
+      $sources[] = array('file' => 'crontab www-data', 'user' => 'www-data', 'content' => $res['output']);
+    }
+    // Fichiers installés par un paquet Debian (dpkg -S) : leurs tâches viennent du système, pas d'un ajout manuel
+    $owners = array();
+    $systemFiles = array_filter(array_column($sources, 'file'), function ($_file) { return strpos($_file, '/etc/') === 0; });
+    if (count($systemFiles) > 0 && auditsecurityTools::hasBinary('dpkg-query')) {
+      $res = auditsecurityTools::exec('dpkg -S ' . implode(' ', array_map('escapeshellarg', $systemFiles)) . ' 2>/dev/null', 10);
+      foreach (explode("\n", $res['output']) as $line) {
+        if (preg_match('/^([^:]+(?:, [^:]+)*): (\/\S+)$/', trim($line), $m)) {
+          $owners[$m[2]] = $m[1];
+        }
+      }
+    }
+    $added = array();
+    $packaged = array();
+    $suspicious = array();
+    foreach ($sources as $source) {
+      foreach (explode("\n", $source['content']) as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#' || preg_match('/^[A-Za-z_][A-Za-z0-9_]*\s*=/', $line)) {
+          continue;
+        }
+        $fields = preg_split('/\s+/', $line);
+        $count = ($line[0] === '@') ? 1 : 5;
+        if ($source['user'] === null) {
+          $count++;
+        }
+        if (count($fields) <= $count) {
+          continue;
+        }
+        $schedule = implode(' ', array_slice($fields, 0, ($line[0] === '@') ? 1 : 5));
+        $user = ($source['user'] === null) ? $fields[$count - 1] : $source['user'];
+        $command = implode(' ', array_slice($fields, $count));
+        $short = (function_exists('mb_strimwidth')) ? mb_strimwidth($command, 0, 160, '…', 'UTF-8') : substr($command, 0, 160);
+        $text = $short . ' : ' . sprintf(__('%s, compte %s, %s', __FILE__), $source['file'], $user, $schedule);
+        if (self::isSuspiciousCron($command)) {
+          $suspicious[] = $text . ' (' . __('suspecte', __FILE__) . ')';
+        } elseif (isset($owners[$source['file']])) {
+          $packaged[] = $text . ' (' . sprintf(__('paquet %s', __FILE__), $owners[$source['file']]) . ')';
+        } elseif (strpos($command, 'jeeCron.php') !== false) {
+          $packaged[] = $text . ' (' . __('Jeedom', __FILE__) . ')';
+        } else {
+          $added[] = $text . ' (' . __('ajoutée hors paquet', __FILE__) . ')';
+        }
+      }
+    }
+    // Les tâches à vérifier d'abord : suspectes, puis ajoutées à la main ou par un programme
+    $items = array_merge($suspicious, $added, $packaged);
+    if (count($suspicious) > 0) {
+      return self::fail(sprintf(__('%d tâche(s) planifiée(s) suspecte(s) : elles ressemblent à des techniques d\'attaque.', __FILE__), count($suspicious)), $items);
+    }
+    $note = auditsecurityTools::canRoot() ? '' : ' ' . __('Crontabs des autres comptes non lues (droits root indisponibles).', __FILE__);
+    return self::info(sprintf(__('%d tâche(s) planifiée(s), aucune suspecte. %d ajoutée(s) hors paquet Debian et hors Jeedom : vérifiez que vous savez d\'où elles viennent.', __FILE__), count($items), count($added)) . $note, $items);
+  }
+
+  private static function check_unattended_upgrades() {
+    if (auditsecurityTools::isDocker()) {
+      return self::skip(__('Conteneur Docker : les mises à jour se font en reconstruisant l\'image.', __FILE__));
+    }
+    if (!auditsecurityTools::hasBinary('dpkg-query') || !auditsecurityTools::hasBinary('apt-config')) {
+      return self::skip(__('Système sans apt : contrôle réservé à Debian et ses dérivés.', __FILE__));
+    }
+    $res = auditsecurityTools::exec("dpkg-query -W -f='\${Status}' unattended-upgrades 2>/dev/null", 5);
+    if (strpos($res['output'], 'install ok installed') === false) {
+      return self::warn(__('Le paquet unattended-upgrades n\'est pas installé : les correctifs de sécurité ne s\'installent qu\'à la main.', __FILE__));
+    }
+    $periodic = array();
+    $res = auditsecurityTools::exec('apt-config dump 2>/dev/null', 10);
+    foreach (explode("\n", $res['output']) as $line) {
+      if (preg_match('/^APT::Periodic::(Unattended-Upgrade|Update-Package-Lists)\s+"([^"]*)"/', trim($line), $m)) {
+        $periodic[$m[1]] = $m[2];
+      }
+    }
+    if (empty($periodic['Unattended-Upgrade']) || $periodic['Unattended-Upgrade'] === '0') {
+      return self::warn(__('unattended-upgrades est installé mais désactivé (APT::Periodic::Unattended-Upgrade).', __FILE__));
+    }
+    if (empty($periodic['Update-Package-Lists']) || $periodic['Update-Package-Lists'] === '0') {
+      return self::warn(__('unattended-upgrades est actif, mais les listes de paquets ne sont pas mises à jour automatiquement : il ne voit pas les nouveaux correctifs.', __FILE__));
+    }
+    if (auditsecurityTools::hasBinary('systemctl')) {
+      $timer = auditsecurityTools::exec('systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null', 5);
+      if (trim($timer['output']) !== '' && strpos($timer['output'], 'enabled') === false) {
+        return self::warn(__('unattended-upgrades est configuré, mais la minuterie apt-daily-upgrade est désactivée.', __FILE__));
+      }
+    }
+    return self::pass(__('Les mises à jour de sécurité s\'installent automatiquement.', __FILE__));
   }
 }

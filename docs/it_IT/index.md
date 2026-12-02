@@ -31,6 +31,11 @@ Il rapporto mostra:
 
 ![Elenco dei controlli da trattare](images/checks.png)
 
+### Seguire l'evoluzione
+
+- **Novità**: ogni audit viene confrontato con il precedente. Un elemento comparso da allora porta l'etichetta **Nuovo**, e il controllo indica quanti ne ha guadagnati («+2 nuovi»). Viene contrassegnato anche un controllo che era conforme, o che passa da «Da migliorare» a «Non conforme». Anche gli inventari (servizi in ascolto, chiavi SSH, attività pianificate, account di sistema, dispositivi registrati) segnalano i loro nuovi elementi: una chiave SSH o un'attività pianificata aggiunta a vostra insaputa emerge subito. L'intestazione del rapporto indica il numero di controlli interessati; un clic mostra il filtro **Nuovi**. Il messaggio Jeedom inviato dopo un audit (opzione delle notifiche) cita anche questi controlli.
+- **Andamento del punteggio**: la curva nell'intestazione mostra il punteggio degli ultimi 30 audit, con lo scarto rispetto all'audit precedente. Passate sopra un punto per vederne la data e il numero di problemi. Al primo utilizzo, la curva riprende lo storico del comando «Punteggio» dell'equipaggiamento.
+
 ## Calcolo del punteggio
 
 Ogni controllo ha una gravità, che determina il suo peso nel punteggio:
@@ -88,20 +93,24 @@ Nel filtro **Ignorati**, la scheda indica la data di fine e il commento; **Cambi
 | Account | Autenticazione a due fattori degli amministratori (se raggiungibile da Internet) | Alta | Link |
 | Account | Più di 3 amministratori | Bassa | Link |
 | Account | Account senza accessi da 6 mesi | Bassa | Link |
+| Account | Dispositivi registrati inutilizzati da 3 mesi (accesso senza password) | Bassa | Automatica |
 | Accesso | Protezione dalla forza bruta (blocco IP) | Alta | Automatica |
 | Accesso | Lista bianca aperta a tutto Internet | Alta | Automatica |
 | Accesso | Sessioni più lunghe di 7 giorni | Bassa | Automatica |
 | Accesso | Accesso esterno in HTTP invece di HTTPS | Alta | Link |
+| Accesso | Connessioni SSH riuscite e tentativi da Internet (ultimi 7 giorni) | Media | - |
 | Esposizione su Internet | Porte aperte sul router Internet tramite UPnP, in particolare verso Jeedom | Alta | - |
 | Esposizione su Internet | Porte aperte e falle note viste da Shodan *(opzione)* | Alta | - |
 | Esposizione su Internet | Indirizzo IP su liste nere (Spamhaus, Barracuda, SpamCop) *(opzione)* | Media | - |
 | Esposizione su Internet | Certificato HTTPS dell'accesso esterno (validità, scadenza) | Alta | Link |
 | API | API aperte mentre Jeedom è raggiungibile da Internet | Media | Automatica |
 | API | Chiavi API troppo corte | Media | Automatica |
+| API | Chiavi API dei plugin: «Accesso limitato» non spuntato mentre Jeedom è raggiungibile da Internet, plugin disattivati, chiavi corte | Media | Link |
 | Jeedom | Aggiornamento del core disponibile | Media | Link |
 | Jeedom | Plugin da aggiornare | Bassa | Link |
 | Jeedom | Plugin installati fuori dal Market | Info | Link |
 | Jeedom | Log in modalità Debug | Media | Automatica |
+| Jeedom | Credenziali trasmesse in chiaro (http://utente:password@...) | Bassa | - |
 | Server web | Cartelle log e backup e file di configurazione scaricabili | Critica | Automatica |
 | Server web | Intestazioni di sicurezza HTTP mancanti | Bassa | Automatica |
 | Server web | Versioni di Apache e PHP annunciate | Bassa | Automatica |
@@ -118,6 +127,10 @@ Nel filtro **Ignorati**, la scheda indica la data di fine e il commento; **Cambi
 | Sistema | File SUID/SGID in Jeedom | Alta | - |
 | Sistema | Riavvio in attesa dopo un aggiornamento | Bassa | - |
 | Sistema | Diritti sudo del server web | Info | - |
+| Sistema | Account di sistema (secondo account root, sudo senza password) | Alta | - |
+| Sistema | Chiavi SSH autorizzate | Info | - |
+| Sistema | Attività pianificate sospette (cron) | Alta | - |
+| Sistema | Aggiornamenti di sicurezza automatici (unattended-upgrades) | Bassa | - |
 | Rete | Firewall attivo | Media | - |
 | Rete | fail2ban installato e attivo (conta nel punteggio solo se Jeedom è esposto su Internet) | Media | Automatica |
 | Rete | Database accessibile dalla rete | Alta | - |
@@ -134,6 +147,9 @@ Come vengono effettuati i controlli sensibili:
 - **Password**: il plugin confronta le password con un breve elenco di password comuni, direttamente con il loro hash. Non effettua l'accesso e non scrive mai una password nei log o nel rapporto.
 - **File scaricabili**: il plugin deposita un piccolo file di prova nelle cartelle `log` e `backup`, prova a scaricarlo dall'interfaccia locale e poi lo elimina.
 - **Aggiornamenti Debian**: il plugin simula un aggiornamento (`apt-get -s upgrade`) a partire dagli elenchi dei pacchetti già presenti. Non viene installato nulla.
+- **Chiavi SSH, account e attività pianificate**: il plugin legge i file `authorized_keys` degli account, `/etc/passwd`, le regole sudo e le crontab (come root). Mostra l'impronta di ogni chiave, mai una chiave privata. Un'attività pianificata è considerata sospetta se scarica uno script per eseguirlo, decodifica base64, apre una shell remota o avvia un programma da `/tmp`. Ogni attività indica la sua origine (pacchetto Debian, Jeedom o aggiunta fuori da un pacchetto): quelle aggiunte fuori da un pacchetto sono elencate per prime, sono quelle da verificare.
+- **Connessioni da Internet**: il plugin legge il registro del server SSH degli ultimi 7 giorni (`journalctl`, o `/var/log/auth.log`) e l'elenco degli indirizzi bannati da Jeedom. Tiene solo gli indirizzi pubblici. Jeedom non registra l'indirizzo degli accessi alla sua interfaccia web: non vengono analizzati.
+- **Credenziali in chiaro**: il plugin cerca gli indirizzi `http://`, `rtsp://`, `ftp://`, `mqtt://`... che contengono un utente e una password, negli equipaggiamenti, nei comandi, nelle variabili e nella configurazione. La password viene mascherata nel rapporto.
 
 ## Configurazione
 
@@ -169,6 +185,8 @@ Il widget mostra la lettera, il punteggio e i contatori; un clic apre il rapport
 ## Rapporto di diagnostica
 
 Il pulsante **Diagnostica**, in alto nella pagina del plugin, prepara un rapporto da allegare a una richiesta di aiuto. La finestra mostra ogni passaggio e poi il rapporto: rileggilo, poi usa **Copia** o **Scarica**. I titoli del rapporto sono sempre in francese.
+
+Il rapporto elenca anche i controlli ignorati (da quando, fino a quando, motivo annotato): non contano nel punteggio ma restano utili per capire una situazione.
 
 ![Rapporto di diagnostica](images/diagnostic.png)
 

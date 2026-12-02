@@ -27,18 +27,18 @@ try {
 
   // Dernier rapport (sans relancer l'audit)
   if (init('action') == 'getReport') {
-    ajax::success(auditsecurity::getReport());
+    ajax::success(auditsecurity::getFullReport());
   }
 
   // Lance un audit complet
   if (init('action') == 'runAudit') {
     @set_time_limit(300);
-    ajax::success(auditsecurity::runAudit('manual'));
+    ajax::success(auditsecurity::getFullReport(auditsecurity::runAudit('manual')));
   }
 
   // Relance un seul contrôle
   if (init('action') == 'rerunCheck') {
-    ajax::success(auditsecurity::rerunCheck(init('id')));
+    ajax::success(auditsecurity::getFullReport(auditsecurity::rerunCheck(init('id'))));
   }
 
   // Applique la correction automatique d'un contrôle
@@ -53,12 +53,12 @@ try {
   // Ignore (risque accepté, pour une durée en jours, 0 = sans limite) ou réintègre un contrôle
   if (init('action') == 'setIgnored') {
     $comment = isset($_POST['comment']) ? init('comment') : null;
-    ajax::success(auditsecurity::setIgnored(init('id'), init('ignored') == 1, init('days', 0), $comment, $login));
+    ajax::success(auditsecurity::getFullReport(auditsecurity::setIgnored(init('id'), init('ignored') == 1, init('days', 0), $comment, $login)));
   }
 
   // Commentaire d'un contrôle (texte vide = suppression)
   if (init('action') == 'setComment') {
-    ajax::success(auditsecurity::setCheckComment(init('id'), init('text'), $login));
+    ajax::success(auditsecurity::getFullReport(auditsecurity::setCheckComment(init('id'), init('text'), $login)));
   }
 
   // Rapport de diagnostic (texte, données personnelles masquées) à joindre à une demande d'aide

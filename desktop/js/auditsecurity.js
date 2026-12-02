@@ -135,6 +135,16 @@
     return !_check.ignored && ['fail', 'warn'].indexOf(_check.status) >= 0
   }
 
+  /**
+   * Vrai si le contrôle a du nouveau depuis l'audit précédent : éléments apparus, ou il s'est aggravé.
+   * Les informations (inventaires : clés SSH, tâches planifiées, ports...) signalent aussi leurs nouveaux éléments.
+   */
+  function hasNew(_check) {
+    if (_check.ignored) return false
+    var items = (_check.newItems || []).length > 0
+    return (isTodo(_check) && (items || !!_check.worse)) || (_check.status == 'info' && items)
+  }
+
   /** Vrai si le contrôle correspond au filtre, à la catégorie et à la recherche courants. */
   function matches(_check, _ignoreFilter) {
     if (state.category != '' && _check.category != state.category) return false
@@ -143,6 +153,7 @@
       if (filter == 'ignored' && !_check.ignored) return false
       if (filter != 'ignored' && filter != 'all' && _check.ignored) return false
       if (filter == 'todo' && !isTodo(_check)) return false
+      if (filter == 'new' && !hasNew(_check)) return false
       if (filter == 'pass' && _check.status != 'pass') return false
       // Le filtre Informations regroupe aussi les contrôles non vérifiables
       if (filter == 'info' && ['info', 'skip'].indexOf(_check.status) < 0) return false
@@ -176,6 +187,7 @@
     var report = state.report
     if (!report || !document.getElementById('div_asReport')) return
     renderHero(report)
+    renderTrend(report)
     renderPriorities(report)
     renderCategories(report)
     renderChecks(report)
@@ -205,6 +217,10 @@
     } else if (_report.date) {
       verdict = VERDICT[_report.grade] || ''
       meta = '<i class="far fa-clock"></i> {{Dernier audit le}} ' + esc(formatDate(_report.date)) + ' · ' + esc(_report.duration) + ' s'
+      if (_report.previousDate && _report.counts.new > 0) {
+        meta += '<br><a class="auditsecurity-meta-new" data-filter="new"><i class="fas fa-bell"></i> ' + _report.counts.new
+          + ' {{contrôle(s) avec du nouveau depuis l\'audit du}} ' + esc(formatDay(_report.previousDate)) + '</a>'
+      }
     }
     document.getElementById('as_verdict').textContent = verdict
     document.getElementById('as_meta').innerHTML = meta
@@ -228,6 +244,52 @@
         + '<i class="' + stat[1] + '"></i><b>' + value + '</b><span>' + stat[2] + '</span></a>'
     })
     document.getElementById('as_stats').innerHTML = html
+  }
+
+  /** Nombre d'audits affichés dans la courbe de la note */
+  var TREND_MAX = 30
+
+  /** Courbe de la note sur les derniers audits, avec l'écart par rapport à l'audit précédent. */
+  function renderTrend(_report) {
+    var box = document.getElementById('as_trend')
+    if (!box) return
+    var points = (_report.history || []).filter(function (point) { return point && point.score !== null && point.score !== undefined }).slice(-TREND_MAX)
+    if (!_report.date || points.length < 2 || state.running || _report.running) {
+      box.style.display = 'none'
+      box.innerHTML = ''
+      return
+    }
+    var W = 200, H = 44, PAD = 6
+    var scores = points.map(function (point) { return Number(point.score) })
+    var min = Math.max(0, Math.min.apply(null, scores) - 5)
+    var max = Math.min(100, Math.max.apply(null, scores) + 5)
+    // Écart minimal de 10 points : une note stable ne doit pas ressembler à des montagnes russes
+    if (max - min < 10) {
+      var mid = (max + min) / 2
+      min = Math.max(0, Math.min(90, mid - 5))
+      max = min + 10
+    }
+    var x = function (i) { return PAD + i * (W - 2 * PAD) / (points.length - 1) }
+    var y = function (v) { return H - PAD - (v - min) * (H - 2 * PAD) / (max - min) }
+    var line = points.map(function (point, i) { return x(i).toFixed(1) + ',' + y(Number(point.score)).toFixed(1) }).join(' ')
+    var svg = '<svg class="auditsecurity-trend-chart" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="{{Évolution de la note}}">'
+      + '<polyline class="auditsecurity-trend-line" points="' + line + '"></polyline>'
+    points.forEach(function (point, i) {
+      var last = (i == points.length - 1)
+      var label = formatDate(point.date) + ' : ' + point.score + ' %' + (point.grade ? ' (' + point.grade + ')' : '')
+        + (point.fail !== undefined ? ' · ' + point.fail + ' {{non conforme(s)}}, ' + point.warn + ' {{à améliorer}}' : '')
+      // Zone de survol plus large que le point
+      svg += '<g class="auditsecurity-trend-pt' + (last ? ' is-last' : '') + '"><title>' + esc(label) + '</title>'
+        + '<circle class="auditsecurity-trend-hit" cx="' + x(i).toFixed(1) + '" cy="' + y(Number(point.score)).toFixed(1) + '" r="8"></circle>'
+        + '<circle class="auditsecurity-trend-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(Number(point.score)).toFixed(1) + '" r="4"></circle></g>'
+    })
+    svg += '</svg>'
+    var delta = scores[scores.length - 1] - scores[scores.length - 2]
+    var trend = (delta > 0)
+      ? '<i class="fas fa-arrow-up auditsecurity-trend-up"></i> +' + delta + ' {{point(s) depuis l\'audit précédent}}'
+      : (delta < 0 ? '<i class="fas fa-arrow-down auditsecurity-trend-down"></i> ' + delta + ' {{point(s) depuis l\'audit précédent}}' : '<i class="fas fa-equals"></i> {{Note stable depuis l\'audit précédent}}')
+    box.style.display = ''
+    box.innerHTML = svg + '<span class="auditsecurity-trend-text"><b>' + trend + '</b><small>{{Évolution de la note sur les}} ' + points.length + ' {{derniers audits, depuis le}} ' + esc(formatDay(points[0].date)) + '</small></span>'
   }
 
   function renderPriorities(_report) {
@@ -279,10 +341,11 @@
   function renderChecks(_report) {
     // Compteurs des filtres (dans la catégorie et la recherche courantes)
     var scoped = _report.checks.filter(function (check) { return matches(check, true) })
-    var counts = { todo: 0, pass: 0, info: 0, ignored: 0, all: scoped.length }
+    var counts = { todo: 0, new: 0, pass: 0, info: 0, ignored: 0, all: scoped.length }
     scoped.forEach(function (check) {
       if (check.ignored) { counts.ignored++; return }
       if (isTodo(check)) counts.todo++
+      if (hasNew(check)) counts.new++
       if (check.status == 'pass') counts.pass++
       if (check.status == 'info' || check.status == 'skip') counts.info++
     })
@@ -292,6 +355,9 @@
     document.querySelectorAll('#as_filters [data-filter]').forEach(function (button) {
       button.classList.toggle('is-active', button.getAttribute('data-filter') == state.filter)
     })
+    // Le filtre « Nouveaux » n'apparaît que s'il y a du nouveau (ou s'il est actif)
+    var newFilter = document.querySelector('#as_filters [data-filter="new"]')
+    if (newFilter) newFilter.style.display = (counts.new > 0 || state.filter == 'new') ? '' : 'none'
 
     var chip = document.getElementById('as_active_category')
     if (state.category != '' && _report.categories[state.category]) {
@@ -322,6 +388,8 @@
     empty.style.display = ''
     if (!_report.date) {
       empty.innerHTML = '<i class="fas fa-shield-alt"></i><b>{{Aucun audit pour le moment}}</b><span>{{Lancez un premier audit pour obtenir la note de votre installation.}}</span>'
+    } else if (state.filter == 'new' && state.search == '') {
+      empty.innerHTML = '<i class="fas fa-check"></i><b>{{Rien de nouveau depuis l\'audit précédent.}}</b>'
     } else if (state.filter == 'todo' && state.search == '') {
       empty.innerHTML = '<i class="fas fa-trophy"></i><b>{{Rien à traiter : bravo !}}</b><span>{{Tous les contrôles de cette sélection sont conformes.}}</span>'
     } else {
@@ -341,6 +409,11 @@
     html += '<span class="auditsecurity-check-title"><b>' + esc(_check.title) + '</b>'
     if (_check.detail) html += '<span>' + esc(_check.detail) + '</span>'
     html += '</span><span class="auditsecurity-check-tags">'
+    if (hasNew(_check)) {
+      var newCount = (_check.newItems || []).length
+      html += '<span class="auditsecurity-tag-new" title="' + (newCount > 0 ? '{{Éléments apparus depuis l\'audit précédent}}' : '{{Ce contrôle s\'est aggravé depuis l\'audit précédent}}') + '">'
+        + (newCount > 0 ? '+' + newCount + ' ' + (newCount > 1 ? '{{nouveaux}}' : '{{nouveau}}') : '{{Nouveau}}') + '</span>'
+    }
     if (_check.comment) html += '<span class="auditsecurity-tag auditsecurity-tag-comment" title="' + esc(_check.comment.text) + '"><i class="far fa-comment-dots"></i></span>'
     if (_check.ignored) {
       html += '<span class="auditsecurity-tag"><i class="fas fa-eye-slash"></i> '
@@ -355,7 +428,10 @@
     html += '<div class="auditsecurity-check-body"><div class="auditsecurity-check-inner">'
     if (_check.items && _check.items.length > 0) {
       html += '<ul class="auditsecurity-items">'
-      _check.items.forEach(function (item) { html += '<li>' + esc(item) + '</li>' })
+      var newItems = _check.newItems || []
+      _check.items.forEach(function (item) {
+        html += '<li>' + esc(item) + (newItems.indexOf(item) >= 0 ? ' <span class="auditsecurity-item-new" title="{{Apparu depuis l\'audit précédent}}">{{Nouveau}}</span>' : '') + '</li>'
+      })
       html += '</ul>'
     }
     html += '<div class="auditsecurity-explain">'
@@ -743,6 +819,14 @@
     document.getElementById('as_filters').addEventListener('click', function (event) {
       var button = event.target.closest('[data-filter]')
       if (button) setFilter(button.getAttribute('data-filter'))
+    })
+
+    document.getElementById('as_meta').addEventListener('click', function (event) {
+      var link = event.target.closest('[data-filter]')
+      if (!link) return
+      state.category = ''
+      setFilter(link.getAttribute('data-filter'))
+      document.getElementById('as_filters').scrollIntoView({ behavior: 'smooth', block: 'center' })
     })
 
     document.getElementById('as_stats').addEventListener('click', function (event) {
